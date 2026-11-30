@@ -48,10 +48,10 @@ namespace DbChronicle.Cli.Tests
         public void Check_ShouldFail_ForInvalidUnit()
         {
             var directory = CreateProject();
-            var path = Path.Combine(directory, "migrations", "20261023_110000_b2c3d4_bad.xml");
+            var path = Path.Combine(directory, "migrations", "2026102311.xml");
             File.WriteAllText(path,
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-                + "<changeUnit id=\"20261023_110000_b2c3d4\" author=\"tester\" release=\"20261023\">\n"
+                + "<changeUnit id=\"20261023_110000_b2c3d4\" author=\"tester\" curVersion=\"2026102311\">\n"
                 + "  <description>bad</description>\n"
                 + "  <table name=\"t\" action=\"ALTER\">\n"
                 + "    <column name=\"c\" action=\"DROP\"/>\n"
@@ -138,9 +138,9 @@ namespace DbChronicle.Cli.Tests
             var config = ConfigLoader.Load(configPath);
 
             // 再加一个单元，并把第一个标记为已应用
-            File.WriteAllText(Path.Combine(directory, "migrations", "20261024_090000_b2c3d4_add_status.xml"),
+            File.WriteAllText(Path.Combine(directory, "migrations", "2026102409.xml"),
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-                + "<changeUnit id=\"20261024_090000_b2c3d4\" author=\"tester\" release=\"20261024\">\n"
+                + "<changeUnit id=\"20261024_090000_b2c3d4\" author=\"tester\" curVersion=\"2026102409\">\n"
                 + "  <description>add status</description>\n"
                 + "  <table name=\"nor_user\" action=\"ALTER\">\n"
                 + "    <column name=\"status\" action=\"ADD\" type=\"Int32\" nullable=\"false\" defaultValue=\"0\"/>\n"
@@ -188,14 +188,14 @@ namespace DbChronicle.Cli.Tests
             var args = CliArguments.Parse(new[]
             {
                 "--config", Path.Combine(directory, ConfigLoader.DefaultFileName),
-                "--freeze", "20261023"
+                "--freeze", "2026102310"
             });
 
             var output = Capture(() => Commands.Release(args));
 
             Assert.Equal(ExitCodes.Success, LastExit);
             Assert.Contains("已封版", output);
-            Assert.True(File.Exists(Path.Combine(directory, "releases", "20261023.release.xml")));
+            Assert.True(File.Exists(Path.Combine(directory, "releases", "2026102310.release.xml")));
             Assert.Throws<CliFailureException>(() => Commands.Release(args));
         }
 
@@ -355,9 +355,9 @@ namespace DbChronicle.Cli.Tests
             config.Options.StrictReferenceCheck = false;
             ConfigLoader.Save(config, Path.Combine(directory, ConfigLoader.DefaultFileName));
 
-            File.WriteAllText(Path.Combine(directory, "migrations", "20261023_100000_a1b2c3_add_phone.xml"),
+            File.WriteAllText(Path.Combine(directory, "migrations", "2026102310.xml"),
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-                + "<changeUnit id=\"20261023_100000_a1b2c3\" author=\"tester\" release=\"20261023\">\n"
+                + "<changeUnit id=\"20261023_100000_a1b2c3\" author=\"tester\" curVersion=\"2026102310\">\n"
                 + "  <description>add phone</description>\n"
                 + "  <table name=\"nor_user\" action=\"ALTER\">\n"
                 + "    <column name=\"phone\" action=\"ADD\" type=\"String\" length=\"20\" nullable=\"true\"/>\n"

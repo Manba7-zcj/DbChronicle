@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<changeUnit id="20261028_120107_c06006" author="ops-test" release="20261028">
+<changeUnit id="20261028_120107_c06006" author="ops-test" curVersion="202610281220261028>
   <description>第 6 类 约束操作：唯一 ADD/DROP（唯一索引）/ 检查 ADD + DROP / 默认值 ADD+DROP（rebuild）</description>
 
   <table name="dcops_t06_uk" action="ALTER">

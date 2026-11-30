@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<changeUnit id="20261028_120109_c08008" author="ops-test" release="20261028">
+<changeUnit id="20261028_120109_c08008" author="ops-test" curVersion="202610281220261028>
   <description>第 8 类 视图操作：CREATE / REPLACE（SQLite 先 DROP 再 CREATE）/ 列清单 columns / &lt;sql&gt; 透传回退 / DROP</description>
 
   <view name="dcops_v08_summary" action="CREATE">

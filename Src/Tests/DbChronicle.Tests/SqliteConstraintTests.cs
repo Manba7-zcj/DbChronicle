@@ -64,7 +64,7 @@ namespace DbChronicle.Tests
             var path = TestSupport.WriteUnit(directory, "20261026_160000_a1b2c3", unitBody);
 
             var parser = new ChangeUnitParser(TestSupport.CreateConfig(true));
-            var baseline = parser.Parse(Path.Combine(directory, "00000000_000000_baseline.xml"));
+            var baseline = parser.Parse(Path.Combine(directory, "0000000000_baseline.xml"));
             var unit = parser.Parse(path);
             var model = new StructureModelBuilder().Build(new[] { baseline }, null);
 

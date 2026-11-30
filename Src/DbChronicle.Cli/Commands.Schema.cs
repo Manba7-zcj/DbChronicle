@@ -94,7 +94,7 @@ namespace DbChronicle.Cli
                 var manifest = new StringBuilder();
                 foreach (var unit in units)
                 {
-                    manifest.AppendLine(unit.Id + "\t" + unit.Release);
+                    manifest.AppendLine(unit.Id + "\t" + unit.CurVersion);
                 }
                 File.WriteAllText(Path.Combine(outputDirectory, "_units.txt"), manifest.ToString(), new UTF8Encoding(false));
             }
@@ -154,8 +154,7 @@ namespace DbChronicle.Cli
         /// <summary>把只到天的版本（yyyyMMdd）补齐为当天第一个单元的完整 id。</summary>
         private static string NormalizeVersion(string version)
         {
-            var value = (version ?? "").Trim();
-            return (value.Length == 8) ? (value + "_000000") : value;
+            return (version ?? "").Trim();
         }
 
         /// <summary>
@@ -313,7 +312,7 @@ namespace DbChronicle.Cli
                 var result = new SchemaCompiler(dialect, options, model).Compile(unit);
 
                 PrintDiagnostics(result.Diagnostics, Console.Error);
-                writer.WriteUnitBegin(unit.Id, unit.Release);
+                writer.WriteUnitBegin(unit.Id, unit.CurVersion);
 
                 if (result.HasErrors)
                 {

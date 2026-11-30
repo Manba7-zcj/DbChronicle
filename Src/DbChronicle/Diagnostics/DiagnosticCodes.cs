@@ -44,6 +44,9 @@ namespace DbChronicle.Diagnostics
         public const string ReleaseManifestDrift = "E122";
         public const string ReleaseHole = "E123";
         public const string UpgradeOrderRegression = "E127";
+        public const string VersionFormatInvalid = "E128";
+        public const string VersionChainMismatch = "E129";
+        public const string DuplicateVersion = "E130";
         public const string NarrowingType = "E054";
         public const string PrimaryKeyOrAutoIncrementChanged = "E055";
         public const string DataChangeWithoutWhere = "E056";

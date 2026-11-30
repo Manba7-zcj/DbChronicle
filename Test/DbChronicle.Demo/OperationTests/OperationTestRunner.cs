@@ -285,11 +285,11 @@ namespace DbChronicle.Demo.OperationTests
             }
 
             var xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-                + "<changeUnit id=\"00000000_000000_baseline\" author=\"ops-test\" release=\"00000000\">\n"
+                + "<changeUnit id=\"00000000_000000_baseline\" author=\"ops-test\" curVersion=\"0000000000\">\n"
                 + "  <description>baseline for " + testCase.CaseId + "</description>\n"
                 + testCase.BaselineXml
                 + "\n</changeUnit>\n";
-            File.WriteAllText(Path.Combine(migrationsDirectory, "00000000_000000_baseline.xml"),
+            File.WriteAllText(Path.Combine(migrationsDirectory, "0000000000_baseline.xml"),
                 xml, new System.Text.UTF8Encoding(false));
         }
 

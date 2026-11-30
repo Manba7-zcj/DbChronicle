@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<changeUnit id="20261028_110105_b04004" author="ops-test" release="20261028">
+<changeUnit id="20261028_110105_b04004" author="ops-test" curVersion="202610281120261028>
   <description>第 4 类 索引操作：普通/唯一/复合/DROP/RENAME/函数/部分/全文（PG 无全文索引类型 → W017）</description>
 
   <table name="dcops_t04_idx" action="ALTER">

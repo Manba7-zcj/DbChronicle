@@ -24,7 +24,7 @@ namespace DbChronicle.Migrations.State
                 return null;
             }
 
-            var directory = Path.Combine(_directory, "sql", unit.Release ?? "unknown");
+            var directory = Path.Combine(_directory, "sql", unit.CurVersion ?? "unknown");
             Directory.CreateDirectory(directory);
             var path = Path.Combine(directory, unit.Id + "." + dialectName + ".sql");
             File.WriteAllText(path, result.Sql, new UTF8Encoding(false));
@@ -39,7 +39,7 @@ namespace DbChronicle.Migrations.State
             }
 
             Directory.CreateDirectory(_directory);
-            var fileName = (unit.Release ?? "unknown") + "_dbupdate.md";
+            var fileName = (unit.CurVersion ?? "unknown") + "_dbupdate.md";
             var path = Path.Combine(_directory, fileName);
 
             var sb = new StringBuilder();
@@ -61,7 +61,7 @@ namespace DbChronicle.Migrations.State
 
             if (!string.IsNullOrEmpty(sqlSnapshotPath))
             {
-                sb.Append("- **SQL 快照**：`").Append(RelativeDirectory(unit.Release)).Append('/')
+                sb.Append("- **SQL 快照**：`").Append(RelativeDirectory(unit.CurVersion)).Append('/')
                   .Append(unit.Id).Append('.').Append(dialectName).Append(".sql`").AppendLine();
             }
 
@@ -77,7 +77,7 @@ namespace DbChronicle.Migrations.State
             var exists = File.Exists(path);
             if (!exists)
             {
-                var header = "# " + (unit.Release ?? "unknown") + " 数据库版本更新日志" + Environment.NewLine + Environment.NewLine;
+                var header = "# " + (unit.CurVersion ?? "unknown") + " 数据库版本更新日志" + Environment.NewLine + Environment.NewLine;
                 File.AppendAllText(path, header, new UTF8Encoding(false));
             }
 

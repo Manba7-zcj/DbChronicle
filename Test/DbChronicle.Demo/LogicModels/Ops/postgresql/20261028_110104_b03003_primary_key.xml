@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<changeUnit id="20261028_110104_b03003" author="ops-test" release="20261028">
+<changeUnit id="20261028_110104_b03003" author="ops-test" curVersion="202610281120261028>
   <description>第 3 类 主键操作：ADD 3.1 / DROP 3.2 / REPLACE 3.3（PostgreSQL 用约束名）</description>
 
   <table name="dcops_t03_add" action="ALTER">

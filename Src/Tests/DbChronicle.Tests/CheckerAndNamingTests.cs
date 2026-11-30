@@ -115,10 +115,10 @@ namespace DbChronicle.Tests
                 + "    <column name=\"c\" action=\"ADD\" type=\"Int32\" nullable=\"true\"/>\n"
                 + "  </table>");
 
-            var path = Path.Combine(directory, "20261023_100000_ffffff_test.xml");
+            var path = Path.Combine(directory, "2026102310.xml");
             File.WriteAllText(path,
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-                + "<changeUnit id=\"20261023_100000_ffffff\" author=\"tester\" release=\"20261022\">\n"
+                + "<changeUnit id=\"20261023_100000_ffffff\" author=\"tester\" curVersion=\"2026102210\">\n"
                 + "  <description>test</description>\n"
                 + "  <table name=\"t2\" action=\"ALTER\">\n"
                 + "    <column name=\"c\" action=\"ADD\" type=\"Int32\" nullable=\"true\"/>\n"
@@ -129,7 +129,7 @@ namespace DbChronicle.Tests
             var parser = new ChangeUnitParser(TestSupport.CreateConfig(true));
             var units = new[]
             {
-                parser.Parse(Path.Combine(directory, "20261022_100000_eeeeee_test.xml")),
+                parser.Parse(Path.Combine(directory, "2026102210.xml")),
                 parser.Parse(path)
             };
 
@@ -138,28 +138,48 @@ namespace DbChronicle.Tests
         }
 
         [Fact]
+        public void Parser_ShouldAllowEmptyAuthor()
+        {
+            var directory = TestSupport.CreateMigrationsDirectory();
+            var path = Path.Combine(directory, "2026112010.xml");
+            File.WriteAllText(path,
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+                + "<changeUnit id=\"20261120_100000_author_empty\" author=\"\" curVersion=\"2026112010\" preVersion=\"2026111209\">\n"
+                + "  <description>author is optional</description>\n"
+                + "</changeUnit>\n",
+                new System.Text.UTF8Encoding(false));
+
+            var parser = new ChangeUnitParser(TestSupport.CreateConfig(true));
+            var unit = parser.Parse(path);
+
+            Assert.Equal("", unit.Author);
+            Assert.DoesNotContain(unit.Diagnostics,
+                x => x.Severity == DbChronicle.Common.Enums.DiagnosticSeverity.Error);
+        }
+
+        [Fact]
         public void Factory_ShouldCreateFileWithStandardName()
         {
             var directory = TestSupport.CreateMigrationsDirectory();
-            var path = ChangeUnitFactory.Create(directory, "add phone", "20261022", "tester");
+            var path = ChangeUnitFactory.Create(directory, "add phone", "2026102210", "tester");
             var name = Path.GetFileName(path);
             var text = File.ReadAllText(path);
 
-            Assert.Matches(@"^\d{8}_\d{6}\.xml$", name);
+            Assert.Matches(@"^\d{10}\.xml$", name);
             Assert.Contains("add phone", text);
-            Assert.Contains("release=\"20261022\"", text);
+            Assert.Contains("curVersion=\"2026102210\"", text);
             Assert.Contains("id=\"" + name.Substring(0, name.Length - 4) + "\"", text);
         }
 
         [Fact]
-        public void Factory_ShouldNeverOverwriteWhenCalledTwice()
+        public void Factory_ShouldRejectSameHourVersion()
         {
             var directory = TestSupport.CreateMigrationsDirectory();
-            var first = ChangeUnitFactory.Create(directory, "add phone", "20261022", "tester");
-            var second = ChangeUnitFactory.Create(directory, "add phone", "20261022", "tester");
+            ChangeUnitFactory.Create(directory, "add phone", "2026102210", "tester");
 
-            Assert.NotEqual(first, second);
-            Assert.Equal(2, Directory.GetFiles(directory, "*.xml").Length);
+            Assert.Throws<System.InvalidOperationException>(() =>
+                ChangeUnitFactory.Create(directory, "add phone", "2026102210", "tester"));
+            Assert.Single(Directory.GetFiles(directory, "*.xml"));
         }
     }
 }

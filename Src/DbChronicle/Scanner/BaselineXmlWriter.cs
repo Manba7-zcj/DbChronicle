@@ -20,8 +20,8 @@ namespace DbChronicle.Scanner
             sb.Append("  此文件由 ").Append(Escape(source)).Append(" 反向生成，请人工确认后冻结。\n");
             sb.Append("  后续所有结构变更请新增增量变更单元文件。\n");
             sb.Append("-->\n");
-            sb.Append("<changeUnit id=\"00000000_000000_baseline\" author=\"").Append(Escape(author))
-              .Append("\" release=\"00000000\">\n");
+            sb.Append("<changeUnit id=\"0000000000_baseline\" author=\"").Append(Escape(author))
+              .Append("\" curVersion=\"0000000000\">\n");
             sb.Append("  <description>基线：从 ").Append(Escape(source)).Append(" 反向生成（")
               .Append(Escape(date)).Append("）</description>\n");
 

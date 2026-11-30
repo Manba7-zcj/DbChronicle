@@ -3,7 +3,7 @@
   本变更单元一旦应用（写入 version_log），文件即不可修改。
   修正错误请新增变更单元文件，并用 <depends on="本文件 id"/> 声明依赖。
 -->
-<changeUnit id="20261022_100000_a1b2c3" author="tester" release="20261022">
+<changeUnit id="20261022_100000_a1b2c3" author="tester" curVersion="202610221020261022>
   <description>用户表增加手机号并调整邮箱长度</description>
 
   <table name="nor_user" action="ALTER">

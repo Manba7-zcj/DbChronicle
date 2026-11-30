@@ -197,7 +197,7 @@ namespace DbChronicle.IntegrationTests
             TestSupport.WriteUnit(directory, "20261023_140000_ee0005",
                 "  <rawSql name=\"d1\">NOT VALID SQL</rawSql>");
 
-            TestSupport.WriteUnit(directory, "20261023_140100_ff0006",
+            TestSupport.WriteUnit(directory, "20261023_150100_ff0006",
                 "  <table name=\"d2\" action=\"CREATE\">\n"
                 + "    <column name=\"id\" action=\"ADD\" type=\"Int64\" primaryKey=\"true\" autoIncrement=\"true\" nullable=\"false\"/>\n"
                 + "  </table>");

@@ -4,7 +4,7 @@ namespace DbChronicle.Migrations.State
     public sealed class AppliedChange
     {
         public string ChangeId { get; set; } = "";
-        public string Release { get; set; } = "";
+        public string CurVersion { get; set; } = "";
         public string Checksum { get; set; } = "";
         public string Dialect { get; set; } = "";
         public string DialectVersion { get; set; } = "";

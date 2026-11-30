@@ -86,7 +86,7 @@ namespace DbChronicle.Tests
             var parser = new ChangeUnitParser(config);
             var units = Directory.GetFiles(directory, "*.xml")
                 .Select(path => parser.Parse(path))
-                .OrderBy(x => x.Release, System.StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x.CurVersion, System.StringComparer.OrdinalIgnoreCase)
                 .ThenBy(x => x.Id, System.StringComparer.OrdinalIgnoreCase)
                 .ToList();
 

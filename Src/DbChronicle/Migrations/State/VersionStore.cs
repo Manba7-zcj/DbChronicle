@@ -72,7 +72,7 @@ namespace DbChronicle.Migrations.State
                 result.Add(new AppliedChange
                 {
                     ChangeId = Attr(element, "changeId"),
-                    Release = Attr(element, "release"),
+                    CurVersion = Attr(element, "curVersion"),
                     Checksum = Attr(element, "checksum"),
                     Dialect = Attr(element, "dialect"),
                     DialectVersion = Attr(element, "dialectVersion"),
@@ -226,7 +226,7 @@ namespace DbChronicle.Migrations.State
         /// <summary>
         /// 开始执行单元：不存在则新增记录，已存在（续跑 / 失败重跑）则更新属性并保留 &lt;statements&gt; 进度。
         /// </summary>
-        public void Begin(string changeId, string release, string checksum, string dialect, string appliedBy, string description)
+        public void Begin(string changeId, string curVersion, string checksum, string dialect, string appliedBy, string description)
         {
             Mutate(document =>
             {
@@ -235,7 +235,7 @@ namespace DbChronicle.Migrations.State
                 {
                     document.Root.Add(new XElement(AppliedName,
                         new XAttribute("changeId", changeId ?? ""),
-                        new XAttribute("release", release ?? ""),
+                        new XAttribute("curVersion", curVersion ?? ""),
                         new XAttribute("appliedAt", Now()),
                         new XAttribute("checksum", checksum ?? ""),
                         new XAttribute("dialect", dialect ?? ""),
@@ -248,7 +248,7 @@ namespace DbChronicle.Migrations.State
                     return;
                 }
 
-                existing.SetAttributeValue("release", release ?? "");
+                existing.SetAttributeValue("curVersion", curVersion ?? "");
                 existing.SetAttributeValue("appliedAt", Now());
                 existing.SetAttributeValue("checksum", checksum ?? "");
                 existing.SetAttributeValue("dialect", dialect ?? "");
@@ -289,10 +289,10 @@ namespace DbChronicle.Migrations.State
             });
         }
 
-        public void MarkAppliedManually(string changeId, string release, string checksum, string dialect, string appliedBy, string description)
+        public void MarkAppliedManually(string changeId, string curVersion, string checksum, string dialect, string appliedBy, string description)
         {
             Delete(changeId);
-            Begin(changeId, release, checksum, dialect, appliedBy, description);
+            Begin(changeId, curVersion, checksum, dialect, appliedBy, description);
             MarkApplied(changeId);
         }
 

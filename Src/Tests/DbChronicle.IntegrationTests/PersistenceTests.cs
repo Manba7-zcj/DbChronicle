@@ -102,7 +102,7 @@ namespace DbChronicle.IntegrationTests
                 store.EnsureTable();
                 store.EnsureStatementTable();
                 store.Delete(baseline.Id);
-                store.Begin(baseline.Id, baseline.Release, baseline.Checksum, "sqlite", "tester", baseline.Description);
+                store.Begin(baseline.Id, baseline.CurVersion, baseline.Checksum, "sqlite", "tester", baseline.Description);
 
                 var baselineCompiled = TestSupport.CompileWith("sqlite", baseline, false, null);
                 foreach (var statement in baselineCompiled.Statements)
@@ -120,7 +120,7 @@ namespace DbChronicle.IntegrationTests
             {
                 var store = new VersionStore(config);
                 store.Delete(unit.Id);
-                store.Begin(unit.Id, unit.Release, unit.Checksum, "sqlite", "tester", unit.Description);
+                store.Begin(unit.Id, unit.CurVersion, unit.Checksum, "sqlite", "tester", unit.Description);
                 executor.Execute(compiled.Statements[0].Text);
                 store.RecordStatement(unit.Id, compiled.Statements[0].Index, compiled.Statements[0].Hash);
                 store.MarkFailure(unit.Id, 1);

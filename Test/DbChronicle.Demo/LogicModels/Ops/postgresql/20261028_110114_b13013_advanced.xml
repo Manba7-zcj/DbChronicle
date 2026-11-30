@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<changeUnit id="20261028_110114_b13013" author="ops-test" release="20261028">
+<changeUnit id="20261028_110114_b13013" author="ops-test" curVersion="202610281120261028>
   <description>第 13 类 高级对象：表空间 13.3 / 分区 13.4（rawSql）/ 权限 13.5（GRANT/REVOKE CURRENT_USER）/ 同义词 13.6（视图模拟）；ENGINE/CHARSET 见 T13b → E047</description>
 
   <table name="dcops_t13_adv" action="TABLESPACE" tablespace="dcops_ts"/>

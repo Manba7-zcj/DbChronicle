@@ -858,11 +858,16 @@ namespace DbChronicle.Compilation.Checks
                     if (create != null)
                     {
                         dropped.Remove(create.Table);
+                        continue;
                     }
-                }
 
-                foreach (var operation in unit.Operations)
-                {
+                    var dropTable = operation as DropTableOperation;
+                    if (dropTable != null)
+                    {
+                        dropped[dropTable.Table] = i;
+                        continue;
+                    }
+
                     var foreignKey = operation as ForeignKeyOperation;
                     if (foreignKey != null
                         && foreignKey.Action != ObjectAction.Drop
@@ -884,7 +889,7 @@ namespace DbChronicle.Compilation.Checks
                     }
 
                     var reference = operation.Table ?? "";
-                    if (reference.Length > 0 && !(operation is CreateTableOperation))
+                    if (reference.Length > 0)
                     {
                         int droppedIn;
                         if (dropped.TryGetValue(reference, out droppedIn))
@@ -892,15 +897,6 @@ namespace DbChronicle.Compilation.Checks
                             diagnostics.Add(Error("E109", unit.Id, reference, null,
                                 "该表已由更早的变更单元删除，后续单元不能再引用（如需重建请先 CREATE）"));
                         }
-                    }
-                }
-
-                foreach (var operation in unit.Operations)
-                {
-                    var dropTable = operation as DropTableOperation;
-                    if (dropTable != null)
-                    {
-                        dropped[dropTable.Table] = i;
                     }
                 }
             }
@@ -913,18 +909,18 @@ namespace DbChronicle.Compilation.Checks
 
             foreach (var unit in units)
             {
-                if (unit.IsBaseline || string.IsNullOrEmpty(unit.Release) || string.IsNullOrEmpty(unit.Id) || unit.Id.Length < 8)
+                if (unit.IsBaseline || string.IsNullOrEmpty(unit.CurVersion) || string.IsNullOrEmpty(unit.Id) || unit.Id.Length < 8)
                 {
                     continue;
                 }
 
                 var date = unit.Id.Substring(0, 8);
                 HashSet<string> dates;
-                if (!releaseDates.TryGetValue(unit.Release, out dates))
+                if (!releaseDates.TryGetValue(unit.CurVersion, out dates))
                 {
                     dates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    releaseDates[unit.Release] = dates;
-                    releaseOwner[unit.Release] = unit.Id;
+                    releaseDates[unit.CurVersion] = dates;
+                    releaseOwner[unit.CurVersion] = unit.Id;
                 }
 
                 dates.Add(date);

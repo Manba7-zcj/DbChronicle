@@ -85,7 +85,7 @@ namespace DbChronicle.Parsing
         public static IReadOnlyList<ChangeUnit> Sort(IEnumerable<ChangeUnit> units)
         {
             return units
-                .OrderBy(x => x.Release ?? "", StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x.CurVersion ?? "", StringComparer.OrdinalIgnoreCase)
                 .ThenBy(x => x.Id ?? "", StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }

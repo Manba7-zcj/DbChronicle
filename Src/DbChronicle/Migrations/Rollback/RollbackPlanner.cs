@@ -16,18 +16,18 @@ namespace DbChronicle.Migrations.Rollback
         {
             var plan = new RollbackPlan(targetRelease);
             var ordered = units
-                .OrderBy(x => x.Release ?? "", StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x.CurVersion ?? "", StringComparer.OrdinalIgnoreCase)
                 .ThenBy(x => x.Id ?? "", StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             for (var i = ordered.Count - 1; i >= 0; i--)
             {
                 var unit = ordered[i];
-                if (string.IsNullOrEmpty(unit.Release) || unit.IsBaseline)
+                if (string.IsNullOrEmpty(unit.CurVersion) || unit.IsBaseline)
                 {
                     continue;
                 }
-                if (string.Compare(unit.Release, targetRelease, StringComparison.OrdinalIgnoreCase) <= 0)
+                if (string.Compare(unit.CurVersion, targetRelease, StringComparison.OrdinalIgnoreCase) <= 0)
                 {
                     continue;
                 }

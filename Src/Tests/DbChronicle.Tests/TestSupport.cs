@@ -33,11 +33,16 @@ namespace DbChronicle.Tests
         public static string WriteUnit(string directory, string changeId, string body)
         {
             var xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-                + "<changeUnit id=\"" + changeId + "\" author=\"tester\" release=\"" + changeId.Substring(0, 8) + "\">\n"
+                + "<changeUnit id=\"" + changeId + "\" author=\"tester\" curVersion=\"" + changeId.Substring(0, 8) + changeId.Substring(9, 2) + "\">\n"
                 + "  <description>test</description>\n"
                 + body
                 + "\n</changeUnit>\n";
-            var fileName = changeId == "00000000_000000_baseline" ? changeId + ".xml" : changeId + "_test.xml";
+            var version = changeId.Length >= 11 && changeId[8] == '_'
+                ? changeId.Substring(0, 8) + changeId.Substring(9, 2)
+                : changeId.Substring(0, 10);
+            var fileName = changeId.EndsWith("_baseline", StringComparison.OrdinalIgnoreCase)
+                ? version + "_baseline.xml"
+                : version + ".xml";
             var path = Path.Combine(directory, fileName);
             File.WriteAllText(path, xml, new UTF8Encoding(false));
             return path;

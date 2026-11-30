@@ -8,7 +8,7 @@ namespace DbChronicle.Migrations.Templates
 {
     public static class ChangeUnitFactory
     {
-        public static string Create(string outputDirectory, string description, string release, string author)
+        public static string Create(string outputDirectory, string description, string curVersion, string author, string preVersion = null)
         {
             if (string.IsNullOrEmpty(description))
             {
@@ -18,36 +18,27 @@ namespace DbChronicle.Migrations.Templates
             var authorValue = string.IsNullOrEmpty(author) ? ResolveAuthor() : author;
 
             Directory.CreateDirectory(outputDirectory);
-            for (var attempt = 0; attempt < 10; attempt++)
+            var version = string.IsNullOrEmpty(curVersion)
+                ? DateTime.Now.ToString("yyyyMMddHH", CultureInfo.InvariantCulture)
+                : NormalizeVersion(curVersion);
+            var fileName = version + ".xml";
+            var path = Path.Combine(outputDirectory, fileName);
+            var content = BuildTemplate(version, authorValue, version, preVersion, description);
+
+            try
             {
-                var fileName = BuildFileName(DateTime.Now);
-                var path = Path.Combine(outputDirectory, fileName);
-                var id = fileName.Substring(0, fileName.Length - ".xml".Length);
-                var releaseValue = string.IsNullOrEmpty(release) ? id.Substring(0, 8) : release;
-                var content = BuildTemplate(id, authorValue, releaseValue, description);
-
-                try
+                using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+                using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
                 {
-                    using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
-                    using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
-                    {
-                        writer.Write(content);
-                    }
+                    writer.Write(content);
+                }
 
-                    return path;
-                }
-                catch (IOException) when (File.Exists(path))
-                {
-                    Thread.Sleep(1000 - DateTime.Now.Millisecond + 1);
-                }
+                return path;
             }
-
-            throw new InvalidOperationException("连续 10 次生成文件名均失败，请检查 migrations 目录");
-        }
-
-        private static string BuildFileName(DateTime now)
-        {
-            return now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + ".xml";
+            catch (IOException) when (File.Exists(path))
+            {
+                throw new InvalidOperationException("同一小时已存在变更单元：" + fileName + "，请修改版本号");
+            }
         }
 
         public static string ResolveAuthor()
@@ -60,7 +51,7 @@ namespace DbChronicle.Migrations.Templates
             return Environment.UserName;
         }
 
-        private static string BuildTemplate(string id, string author, string release, string description)
+        private static string BuildTemplate(string id, string author, string curVersion, string preVersion, string description)
         {
             var sb = new StringBuilder();
             sb.Append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
@@ -69,7 +60,12 @@ namespace DbChronicle.Migrations.Templates
             sb.Append("  修正错误请新增变更单元文件，并用 <depends on=\"本文件 id\"/> 声明依赖。\n");
             sb.Append("-->\n");
             sb.Append("<changeUnit id=\"").Append(id).Append("\" author=\"").Append(Escape(author))
-              .Append("\" release=\"").Append(release).Append("\">\n");
+              .Append("\" curVersion=\"").Append(Escape(curVersion)).Append('"');
+            if (!string.IsNullOrEmpty(preVersion))
+            {
+                sb.Append(" preVersion=\"").Append(Escape(preVersion)).Append('"');
+            }
+            sb.Append(">\n");
             sb.Append("  <description>").Append(Escape(description)).Append("</description>\n");
             sb.Append('\n');
             sb.Append("  <table name=\"TODO\" action=\"ALTER\">\n");
@@ -77,6 +73,11 @@ namespace DbChronicle.Migrations.Templates
             sb.Append("  </table>\n");
             sb.Append("</changeUnit>\n");
             return sb.ToString();
+        }
+
+        private static string NormalizeVersion(string value)
+        {
+            return (value ?? "").Trim();
         }
 
         private static string Escape(string value)

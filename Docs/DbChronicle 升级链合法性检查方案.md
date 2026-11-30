@@ -728,7 +728,7 @@ M3 用台账 + 重编译结果交叉验证：即使快照丢失，也能知道"�
             → 该版本在数据库层面缺这一块，但没人知道
 
 2026-11-26  开发 20261126 时才提交该文件
-            文件仍写 release="20261123"、id="20261126_101010"
+            文件仍写 curVersion="20261123"、id="20261126_101010"
             → 20261123 这一迭代"名义存在、实际从未按时落地"
 ```
 
@@ -916,7 +916,7 @@ M3 用台账 + 重编译结果交叉验证：即使快照丢失，也能知道"�
 
 #### 结论
 
-原方案（写上个版本号）**不算错，但定位要降级**：它是**顺序与图自洽**的保障，不是**发布完整性**的保障。真正能回答"20261123 这个迭代有没有漏"的，只有 ④ 封版清单；次优是 ③ 链头锚定。三者叠加才闭环。
+原方案（写上个版本号）**不算错，但定位要降级**：它是**顺序与图自洽**的保障，不是**发布完整性**的保障。当前模型用 `curVersion` 表示当前版本、`preVersion` 表示前一个版本，仅承担这一层顺序自洽；真正能回答"20261123 这个迭代有没有漏"的，只有 ④ 封版清单；次优是 ③ 链头锚定。三者叠加才闭环。
 
 这一评估属于 §2.2 的第二轴：C1 只覆盖图自洽，C2 才覆盖发布完整性；它不属于 L1–L6 结构合法性轴。
 
@@ -931,11 +931,11 @@ M3 用台账 + 重编译结果交叉验证：即使快照丢失，也能知道"�
 
 ### 14.7 读取顺序与排序
 
-`ChangeUnitLoader.LoadAll()` 先按文件名读取，再统一 `Sort(units)`：`OrderBy(release).ThenBy(id)`（均 OrdinalIgnoreCase）。因此**文件在磁盘上的读取顺序不影响执行顺序**；`apply` 在 `ApplyWith` 内还会再排一次，`compile` / `check` / 内嵌 API 走的也是排好序的列表。`release` 由解析器校验为 `yyyyMMdd`（E006），所以字符串比较等同时间比较；基线 `00000000` 自然排在最前。
+`ChangeUnitLoader.LoadAll()` 先按文件名读取，再统一 `Sort(units)`：`OrderBy(release).ThenBy(id)`（均 OrdinalIgnoreCase）。因此**文件在磁盘上的读取顺序不影响执行顺序**；`apply` 在 `ApplyWith` 内还会再排一次，`compile` / `check` / 内嵌 API 走的也是排好序的列表。`curVersion` 由解析器校验为 `yyyyMMddHH`（E006），所以字符串比较等同时间比较；旧 8 位 `release` 会按单元小时或 `00` 时补齐；基线 `0000000000` 自然排在最前。
 
 排序解决不了的是**运行期已经越过某个版本**的场景：例如状态文件里已应用 20261126，之后仓库里才补进一个 20261124 的单元。排序会把它放在 20261126 之前，但 20261126 已应用会被跳过，实际执行顺序变成"先 20261126、后 20261124"。这是 E127：待应用单元的 `(release, id)` 低于已应用最高版本 → Error，`apply` **直接抛 `ChainValidationException`（携带 Diagnostics）拒绝执行**，20261124 不会被执行；`--accept-late-submission` / `options.allowLateSubmission=true` 时降为 W046（显式接受迟交）。
 
-`release` 写成 7 位（如 `2026115`）不会被"排序错"，而是解析阶段直接 E006（格式必须 `yyyyMMdd`）。
+`curVersion` 写成非 10 位（如 `2026115` 或 `20261123`）不会被"排序错"，而是解析阶段直接 E006（格式必须 `yyyyMMddHH`）。
 
 ## 15. 基线种子：把"已确认的结构"固化为新起点
 ### 15.1 想法与价值
@@ -1096,7 +1096,7 @@ db-chronicle seed list
 
 ```xml
 <state>
-  <seedCoverage release="20261123" seedHash="sha256:..." importedAt="..." importedBy="..." />
+  <seedCoverage curVersion="20261123" seedHash="sha256:..." importedAt="..." importedBy="..." />
   <applied changeId="20261126_101010" ... />
 </state>
 ```
@@ -1146,7 +1146,7 @@ db-chronicle seed list
 | 四入口一致 | `check` / `compile` / `apply` / `EmbeddedApi.Check()` 均执行链校验；`apply` 链校验失败返回 `ExitCode=1` 并带 `Diagnostics` | `Commands.Schema`、`SchemaExecutor.ApplyWith`、`DefaultDbChronicle` |
 | 门禁开关 | `options.strictReferenceCheck`（默认 true；零配置模式默认 false） | `OptionSettings` / `ConfigLoader` / CLI `--strict-reference-check` |
 
-| C2 发布版本链 | E121 迟交、W046 补丁迟交、E122 封版清单漂移、E123 版本空洞、E127 升级顺序倒挂、`release --freeze`、`--accept-late-submission` 已实现；E124（链头锚定）/ W047（多链头）未做 | `Compilation/Checks/ReleaseChecker.cs`、`Migrations/State/ReleaseManifestStore.cs`、`Commands.Release.cs` |
+| C2 发布版本链 | `curVersion` 取代 `release` 作为主版本号（旧 `release` 兼容读取），`preVersion` 显式声明前序版本：E128（格式/顺序非法）、E129（链上/状态文件前序版本不一致）已实现；E121 迟交、W046 补丁迟交、E122 封版清单漂移、E123 版本空洞、E127 升级顺序倒挂、`release --freeze`、`--accept-late-submission` 已实现；E124（链头锚定）/ W047（多链头）未做 | `Compilation/Checks/ReleaseChecker.cs`、`Migrations/State/ReleaseManifestStore.cs`、`Commands.Release.cs` |
 | C3 能力版本链 | `database.capabilityLevel` + `options.versionDriftPolicy`：E120（strict）、W043（warn）、W045（旧状态缺字段）已实现；W044（降级台账）、SQL 快照 diff 未做 | `Compilation/Checks/CapabilityChecker.cs`、`VersionStore` |
 
 未实现（按分期保留）：
@@ -1158,7 +1158,7 @@ db-chronicle seed list
 - 基线种子（E125/E126、W048/W049）——未实现。
 - 顺序推进性能（§7 硬约束）：仍为每单元全链重放，N 大时是已知成本，未在本轮改动。
 
-测试：`Src/Tests/DbChronicle.Tests/ChainCheckTests.cs` 覆盖 E111–E119、E054–E058、W034–W040、通配符、严格/宽松模式、隐式状态剪枝、数据节点与种子行数；`ReleaseChainTests.cs` 覆盖 E121/W046/E122/E123/E127、封版清单不可覆盖、读取顺序无关（按 release/id 排序）与 W043/W045/E120。
+测试：`Src/Tests/DbChronicle.Tests/ChainCheckTests.cs` 覆盖 E111–E119、E054–E058、W034–W040、通配符、严格/宽松模式、隐式状态剪枝、数据节点与种子行数；`ReleaseChainTests.cs` 覆盖 E121/W046/E122/E123/E127/E128/E129、封版清单不可覆盖、读取顺序无关（按 curVersion/id 排序）与 W043/W045/E120。
 
 ---
 
@@ -1191,7 +1191,10 @@ db-chronicle seed list
 | E121 | 发布版本 | 迟交：`id` 日期晚于 `release`，且非补丁/无 `lateSubmission` 声明 | 新增 |
 | E122 | 发布版本 | 已封版 release 下出现清单外单元、checksum 变化或文件缺失 | 新增 |
 | E123 | 发布版本 | 版本空洞：已封版 release 的单元未在本环境应用 | 新增 |
-| E127 | 发布版本 | 升级顺序倒挂：待应用单元的 `(release, id)` 低于状态文件中已应用的最高版本 | 新增 |
+| E127 | 发布版本 | 升级顺序倒挂：待应用单元的 `(curVersion, id)` 低于状态文件中已应用的最高版本 | 新增 |
+| E128 | 发布版本 | `preVersion` 格式非法、晚于或等于 `curVersion`，或与旧 `release` 参数冲突 | 新增 |
+| E129 | 发布版本 | `preVersion` 与变更链或状态文件中的前序版本不一致 | 新增 |
+| E130 | 发布版本 | 同一小时版本重复，或新单元版本等于已应用最高版本 | 新增 |
 | E124 | 发布版本 | 链头锚定失败：某 release 首个单元未 `depends` 指向发布时记录的 `chainHead`（可选机制） | 新增 |
 | E125 | 基线种子 | 生成种子前 drift 校验非空（模型与库不一致），拒绝固化 | 新增 |
 | E126 | 基线种子 | 导入种子时内容哈希与 meta 不符（文件被改或版本错配） | 新增 |

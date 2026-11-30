@@ -18,11 +18,8 @@ namespace DbChronicle.Parsing
 {
     public sealed class ChangeUnitParser
     {
-        /// <summary>
-        /// 允许两种命名：{yyyyMMdd_HHmmss}.xml（新建单元）与 {yyyyMMdd}.xml（历史脚本导入，版本号精确到天）。
-        /// </summary>
         private static readonly Regex FileNamePattern =
-            new Regex(@"^(?:\d{8}|\d{8}_.+)\.xml$", RegexOptions.IgnoreCase);
+            new Regex(@"^\d{10}\.xml$", RegexOptions.IgnoreCase);
 
         private readonly DbChronicleConfig _config;
 
@@ -49,6 +46,7 @@ namespace DbChronicle.Parsing
             }
             catch (Exception ex)
             {
+                unit.Id = Path.GetFileNameWithoutExtension(fullPath);
                 AddError(unit, "E001", null, null, "XML 解析失败：" + ex.Message);
                 return unit;
             }
@@ -56,13 +54,15 @@ namespace DbChronicle.Parsing
             var root = document.Root;
             if (root == null || root.Name.LocalName != "changeUnit")
             {
-                AddError(unit, "E002", null, null, "根节点必须是 <changeUnit>");
+                unit.Id = Path.GetFileNameWithoutExtension(fullPath);
+                AddError(unit, "E002", null, null, "逻辑模型文件格式错误：根节点必须是 <changeUnit>");
                 return unit;
             }
 
             unit.Id = Attr(root, "id");
             unit.Author = Attr(root, "author");
-            unit.Release = Attr(root, "release");
+            unit.CurVersion = (Attr(root, "curVersion") ?? "").Trim();
+            unit.PreVersion = NormalizeVersion(Attr(root, "preVersion"));
             unit.LateSubmission = BoolAttr(root, "lateSubmission") ?? false;
             unit.Description = (string)root.Element("description") ?? "";
 
@@ -76,7 +76,7 @@ namespace DbChronicle.Parsing
             }
 
             ValidateFileName(unit, fullPath);
-            ValidateRelease(unit);
+            ValidateVersions(unit);
             ValidateEncoding(unit, fullPath);
 
             foreach (var table in root.Elements("table"))
@@ -808,70 +808,79 @@ namespace DbChronicle.Parsing
         private void ValidateFileName(ChangeUnit unit, string path)
         {
             var fileName = Path.GetFileName(path);
-            if (string.Equals(fileName, "00000000_000000_baseline.xml", StringComparison.OrdinalIgnoreCase))
+            const string baselineSuffix = "_baseline.xml";
+            if (fileName.EndsWith(baselineSuffix, StringComparison.OrdinalIgnoreCase))
             {
-                return;
+                var baselineVersion = fileName.Substring(0, fileName.Length - baselineSuffix.Length);
+                if (baselineVersion.Length == 10 && IsDigits(baselineVersion))
+                {
+                    return;
+                }
             }
 
-            var match = FileNamePattern.Match(fileName);
-            if (!match.Success)
+            if (!FileNamePattern.IsMatch(fileName))
             {
                 AddError(unit, "E003", null, null,
-                    "文件名不符合规范 {yyyyMMdd_HHmmss}.xml 或 {yyyyMMdd}.xml（须以 8 位日期开头）：" + fileName);
-                return;
-            }
-
-            if (!string.IsNullOrEmpty(unit.Id) && !fileName.StartsWith(unit.Id, StringComparison.OrdinalIgnoreCase))
-            {
-                AddError(unit, "E004", null, null, "id 必须与文件名前缀一致（id=" + unit.Id + "）");
+                    "文件名必须为 yyyyMMddHH.xml（基线为 yyyyMMddHH_baseline.xml）：" + fileName);
             }
         }
 
-        private void ValidateRelease(ChangeUnit unit)
+        private void ValidateVersions(ChangeUnit unit)
         {
-            if (string.IsNullOrEmpty(unit.Release))
+            if (string.IsNullOrEmpty(unit.CurVersion))
             {
-                AddError(unit, "E005", null, null, "缺少 release 属性");
+                AddError(unit, "E005", null, null, "缺少 curVersion 属性");
                 return;
             }
 
-            if (unit.IsBaseline)
+            if (!unit.IsBaseline)
             {
-                return;
-            }
-
-            if (unit.Release.Length != 8 || !IsDigits(unit.Release))
-            {
-                AddError(unit, "E006", null, null, "release 格式必须为 yyyyMMdd：" + unit.Release);
-                return;
-            }
-
-            DateTime releaseDate;
-            if (!DateTime.TryParseExact(unit.Release, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out releaseDate))
-            {
-                AddError(unit, "E006", null, null, "release 不是合法日期：" + unit.Release);
-                return;
-            }
-
-            if (releaseDate > Clock().Date.AddDays(1))
-            {
-                AddError(unit, "E007", null, null, "release 不得晚于当前日期 + 1 天：" + unit.Release);
-            }
-
-            if (!string.IsNullOrEmpty(unit.Id) && unit.Id.Length >= 8)
-            {
-                var idDate = unit.Id.Substring(0, 8);
-                if (IsDigits(idDate) && idDate != unit.Release)
+                if (unit.CurVersion.Length != 10 || !IsDigits(unit.CurVersion))
                 {
-                    unit.Diagnostics.Add(new CompileDiagnostic
-                    {
-                        Code = DiagnosticCodes.ReleaseDateMismatch,
-                        Severity = DiagnosticSeverity.Warning,
-                        ChangeId = unit.Id,
-                        Message = "release(" + unit.Release + ") 与 change_id 日期(" + idDate + ") 不一致"
-                    });
+                    AddError(unit, "E006", null, null,
+                        "curVersion 格式必须为 yyyyMMddHH：" + unit.CurVersion);
+                    return;
                 }
+
+                DateTime currentValue;
+                if (!DateTime.TryParseExact(unit.CurVersion, "yyyyMMddHH", CultureInfo.InvariantCulture, DateTimeStyles.None, out currentValue))
+                {
+                    AddError(unit, "E006", null, null, "curVersion 不是合法日期时间：" + unit.CurVersion);
+                    return;
+                }
+
+                if (currentValue > Clock().AddHours(1))
+                {
+                    AddError(unit, "E007", null, null, "curVersion 不得晚于当前时间 + 1 小时：" + unit.CurVersion);
+                }
+
             }
+
+            if (string.IsNullOrEmpty(unit.PreVersion) || unit.PreVersion == "0000000000")
+            {
+                return;
+            }
+
+            DateTime previousValue;
+            if (unit.PreVersion.Length != 10 || !IsDigits(unit.PreVersion)
+                || !DateTime.TryParseExact(unit.PreVersion, "yyyyMMddHH", CultureInfo.InvariantCulture, DateTimeStyles.None, out previousValue))
+            {
+                AddError(unit, DiagnosticCodes.VersionFormatInvalid, null, null,
+                    "preVersion 格式必须为 yyyyMMddHH：" + unit.PreVersion);
+                return;
+            }
+
+            if (unit.IsBaseline || string.Compare(unit.PreVersion, unit.CurVersion, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                AddError(unit, DiagnosticCodes.VersionFormatInvalid, null, null,
+                    "preVersion 必须早于 curVersion：" + unit.PreVersion + " / " + unit.CurVersion);
+            }
+        }
+
+        private static string NormalizeVersion(string value)
+        {
+            var text = (value ?? "").Trim();
+            return text == "00000000" ? "0000000000" : text;
         }
 
         private void ValidateBaselineFrozen(ChangeUnit unit)

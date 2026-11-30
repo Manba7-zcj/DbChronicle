@@ -4,7 +4,7 @@
 > 定位：配置驱动的数据库版本托管与升级工具集  
 > 组成：核心库（DbChronicle）+ 命令行工具（DbChronicle.Cli）+ 反向工程模块（Scanner，随核心库交付）+ 执行器模块（DbChronicle.Executor.AdoNet）  
 > 核心能力：逻辑模型 → 方言 SQL 的编译  
-> 技术栈：C# / .NET Standard 2.0（核心库，零第三方依赖）+ net48 / net6.0 / net8.0 多目标（Cli）  
+> 技术栈：C# / netstandard2.0 + net6.0 + net8.0 + net48 多目标（核心库，零第三方依赖）+ net48 / net6.0 / net8.0 多目标（Cli；非 Windows 自动跳过 net48）  
 > 合规要求：所有第三方依赖均为开源免费、允许商用的许可证  
 > 一期数据库：MySQL、MariaDB、PostgreSQL、SQL Server、SQLite
 
@@ -56,7 +56,7 @@
    | ------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
    | SQLite | 3.35.0+  | 采用 rebuild 为主的策略：`ALTER COLUMN` 不支持，自动走「建新表→导数据→删旧→重命名」；`ADD COLUMN` 受限；注释不支持；类型映射为 SQLite 存储类；外键需 `PRAGMA foreign_keys = ON` |
 
-4. **版本托管与迭代**：版本号由逻辑模型声明（`release="yyyyMMdd"`），数据库记录权威状态，`version_log/` 文件夹留档 SQL 审计日志。
+4. **版本托管与迭代**：版本号由逻辑模型声明（`curVersion="yyyyMMddHH"`），数据库记录权威状态，`version_log/` 文件夹留档 SQL 审计日志。
 
 5. **零 ORM 依赖**：核心库不引用任何 ORM，执行层可插拔。
 
@@ -351,7 +351,7 @@ DbChronicle 提供两种集成方式，按宿主语言区分：
 
 CLI 启动或核心库初始化时加载，决定方言、版本、路径、基线、选项。首次运行自动生成默认配置。
 
-**连接信息不在此文件中**，见 3.2。**版本号不在此文件中**，由逻辑模型的 `release` 属性声明，由数据库记录。
+**连接信息不在此文件中**，见 3.2。**版本号不在此文件中**，由逻辑模型的 `curVersion` 属性声明，由数据库记录。
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
@@ -437,7 +437,7 @@ apply / status / verify-checksum / scan --from database 命令
 **版本号说明：**
 
 - 版本号不在 config 中维护。
-- 每个变更单元的 `<changeUnit release="20261022">` 属性声明所属版本。
+- 每个变更单元的 `<changeUnit curVersion="20261022">` 属性声明所属版本。
 - `version_log/DbchronicleState.xml` 记录权威状态（本地文件，不落库）。
 - `version_log/{release}_dbupdate.md` 留档 SQL 审计日志。
 
@@ -888,7 +888,7 @@ ChangeUnit 内的操作排序键依次是：**表（首次出现序）→ 操作
 
 每个逻辑变更单元（ChangeUnit）对应一个 XML 文件，存放在 `migrations/` 目录。
 
-**文件命名规则：** `{yyyyMMdd_HHmmss}.xml`（精确到秒）
+**文件命名规则：** `{yyyyMMddHH}.xml`（精确到小时；同一小时只允许一个文件；基线为 `{yyyyMMddHH}_baseline.xml`）
 
 示例：
 
@@ -908,15 +908,16 @@ db-chronicle new --description "加列 nor_user phone 字段"
 
 开发者**只填描述**，文件名、id、作者、release 全部自动生成：
 
-- 文件名：`yyyyMMdd_HHmmss`，秒级唯一。同一秒内重复生成时等到下一秒再写，`FileMode.CreateNew` 保证绝不覆盖。
-- id：等于文件名去掉 `.xml`（如 `20261029_105801`），`check` 校验 id 与文件名一致（E004）。
+- 文件名：`yyyyMMddHH`，小时级版本；同一小时文件已存在时直接拒绝生成并提示修改版本号，`FileMode.CreateNew` 保证绝不覆盖。
+- id：仅作文档记录，可为空，不参与校验。
 - 描述：只写入 `<description>` 节点，**不进文件名**。
 - 作者：从 `DBCHRONICLE_AUTHOR` 环境变量或系统用户名读取。
-- release：默认取文件名前 8 位（同一时刻的日期），可通过 `--release` 覆盖。
+- curVersion：默认取当前小时 `yyyyMMddHH`，可通过 `--curVersion` 覆盖。
+- preVersion：默认取 migrations 中已有的最大版本号；可通过 `--preVersion` 覆盖。
 
 **id 天然按时间递增**：`20261029_105801` < `20261029_112037` < `20261030_090015`，因此 `(release, id)` 排序即创建顺序，同一天多个单元的执行顺序稳定可预测。
 
-**文件名的 8 位日期是「创建日期」，不是版本号归属。** 版本归属只看 `release` 属性；两者不一致时 `check` 给出警告（`W`，非错误）。
+**文件名的 8 位日期是「创建日期」，不是版本号归属。** 版本归属只看 `curVersion` 属性；两者不一致时 `check` 给出警告（`W`，非错误）。
 
 **手动添加是支持的，但必须符合规范。**
 
@@ -937,9 +938,9 @@ db-chronicle new --description "加列 nor_user phone 字段"
 
 **手动添加的约束：**
 
-1. 文件名必须以 8 位日期开头：`^\d{8}_.+\.xml$`（基线固定为 `00000000_000000_baseline.xml`）。
-2. `id` 属性必须与文件名去掉 `.xml` 后的内容完全一致（E004）。
-3. `release` 必须是 8 位日期（`yyyyMMdd`）且为合法日期（E005 / E006）。
+1. 文件名必须是 `^\d{10}\.xml$`，基线必须是 `^\d{10}_baseline\.xml$`；其他文件名直接报错，禁止升级。
+2. `id` 仅作文档记录，可为空，不参与校验。
+3. `curVersion` 必须是 10 位日期时间（`yyyyMMddHH`）且为合法时间（E005 / E006）。
 4. 内容必须符合逻辑模型格式。
 5. 必须通过 `db-chronicle check` 校验。
 
@@ -959,7 +960,7 @@ public static string GenerateUniqueFileName(string migrationsDir, string desc)
 {
     for (int i = 0; i < 10; i++)
     {
-        var fileName = $"{DateTime.Now:yyyyMMdd_HHmmss}.xml";
+        var fileName = $"{DateTime.Now:yyyyMMddHH}.xml";
         var path = Path.Combine(migrationsDir, fileName);
 
         if (File.Exists(path)) continue;
@@ -1013,7 +1014,7 @@ API 与 CLI `new` 命令共享同一套命名逻辑，保证文件名规范一�
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
-<changeUnit id="20261022_100000_a1b2c3" author="zhangsan" release="20261022">
+<changeUnit id="20261022_100000_a1b2c3" author="zhangsan" curVersion="20261022" preVersion="20261021">
   <description>用户表增加手机号，调整邮箱长度</description>
   <depends on="20261021_100000_x9y8z7"/>
   <table ... />
@@ -1022,22 +1023,27 @@ API 与 CLI `new` 命令共享同一套命名逻辑，保证文件名规范一�
 
 | 属性/节点       | 必填   | 说明                                                        |
 | --------------- | ------ | ----------------------------------------------------------- |
-| `id`            | 是     | 全局唯一，与文件名前缀一致                                  |
-| `author`        | 是     | 变更作者                                                    |
-| **`release`**   | **是** | **所属发布版本，格式 `yyyyMMdd`**                           |
+| `id`            | 否     | 仅作文档记录，可为空，不参与校验                            |
+| `author`        | 否     | 变更作者，仅作文档记录，可为空，不参与校验                  |
+| **`curVersion`**| **是** | **当前版本号，格式 `yyyyMMddHH`**                          |
+| `preVersion`    | 否     | 前一个版本号，格式 `yyyyMMddHH`，用于显式版本链校验        |
 | `<description>` | 是     | 人类可读的变更说明                                          |
 | `<depends>`     | 否     | 显式声明依赖的变更单元 id                                   |
 | `<rawSql>`      | 否     | 直接写 SQL 文本，原样执行、不做分析、不区分方言（见 4.5.8） |
 
-**`release` 约束：**
+**`curVersion` / `preVersion` 约束：**
 
-| 规则                                          | 校验     |
-| --------------------------------------------- | -------- |
-| `release` 必填                                | 解析失败 |
-| `release` 格式 `yyyyMMdd`                     | 解析失败 |
-| `release` 不得晚于当前日期 + 1 天             | 解析失败 |
-| 基线 `release` 固定 `00000000`                | 解析失败 |
-| `release` 与 `change_id` 日期不一致时输出警告 | 警告     |
+| 规则                                                       | 校验     |
+| ---------------------------------------------------------- | -------- |
+| `curVersion` 必填                                          | 解析失败 |
+| `curVersion` 格式 `yyyyMMddHH`                             | 解析失败 |
+| `curVersion` 不得晚于当前时间 + 1 小时                     | 解析失败 |
+| 基线 `curVersion` 固定 `0000000000`                        | 解析失败 |
+| `curVersion` 与 `change_id` 的版本不一致时输出警告          | 警告     |
+| `preVersion` 若声明必须为合法 `yyyyMMddHH` 且早于当前版本   | 解析失败 |
+| `preVersion` 与链上前序版本不一致                          | 编译失败（E129） |
+| `preVersion` 省略                                          | 不启用显式版本链校验，保持旧行为 |
+| `preVersion="0000000000"`                                  | 基线前序版本，首个非基线单元可使用 |
 
 #### 4.5.4 表节点：`<table>`
 
@@ -1283,7 +1289,7 @@ API 与 CLI `new` 命令共享同一套命名逻辑，保证文件名规范一�
 `<changeUnit>` 下直接写 `<rawSql>` 节点，**节点内容就是 SQL 文本**：
 
 ```xml
-<changeUnit id="20261027_100000_a1b2c3" author="zhangsan" release="20261027">
+<changeUnit id="20261027_100000_a1b2c3" author="zhangsan" curVersion="20261027">
   <description>回填 + 手工修复</description>
 
   <table name="nor_user" action="ALTER">
@@ -1322,7 +1328,7 @@ INSERT INTO nor_sys_log (msg) VALUES ('migrated by 1.2.0');
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
-<changeUnit id="20261022_100000_a1b2c3" author="zhangsan" release="20261022">
+<changeUnit id="20261022_100000_a1b2c3" author="zhangsan" curVersion="20261022">
   <description>用户表增加手机号，调整邮箱长度，新增索引和外键</description>
 
   <table name="nor_user" action="ALTER" comment="用户表">
@@ -1393,8 +1399,10 @@ INSERT INTO nor_sys_log (msg) VALUES ('migrated by 1.2.0');
 
 | 规则                                                                     | 错误处理                                     |
 | ------------------------------------------------------------------------ | -------------------------------------------- |
-| `id` 必须与文件名前缀一致                                                | 解析失败                                     |
-| `release` 必填，格式 `yyyyMMdd`，不得晚于当前 + 1 天                     | 解析失败                                     |
+| 文件名必须为 `yyyyMMddHH.xml`（基线 `yyyyMMddHH_baseline.xml`）          | 解析失败                                     |
+| `curVersion` 必填，格式 `yyyyMMddHH`，不得晚于当前 + 1 小时                 | 解析失败                                     |
+| `preVersion` 若声明必须为合法 `yyyyMMddHH` 且早于 `curVersion`              | 解析失败（E128）                             |
+| `preVersion` 与链上前序版本不一致                                          | 编译失败（E129）                             |
 | `type` 必须在 `LogicalType` 枚举内                                       | 解析失败                                     |
 | `FixedString` / `String` / `Binary` 必须显式提供 `length`                | 解析失败                                     |
 | `Blob` 的 `length` 属性被忽略，输出警告                                  | 警告                                         |
@@ -1482,7 +1490,7 @@ INSERT INTO nor_sys_log (msg) VALUES ('migrated by 1.2.0');
 | 原始变更单元已应用，发现错误               | **禁止修改文件**，新增补丁变更单元 |
 | 补丁必须用 `depends` 声明依赖的原变更单元  | 强制                               |
 | 补丁文件命名建议带 `fix_` 或 `patch_` 前缀 | 推荐                               |
-| 补丁使用新的 `release`（如跨天补丁）       | 推荐                               |
+| 补丁使用新的 `curVersion`（如跨天补丁）       | 推荐                               |
 
 **补丁示例：**
 
@@ -1490,7 +1498,7 @@ INSERT INTO nor_sys_log (msg) VALUES ('migrated by 1.2.0');
 
 ```xml
 <!-- 20261021_100000_a1b2_add_boxQcUsed.xml（不可修改） -->
-<changeUnit id="20261021_100000_a1b2" author="zhangsan" release="20261021">
+<changeUnit id="20261021_100000_a1b2" author="zhangsan" curVersion="20261021">
   <table name="nor_autoqc" action="ALTER">
     <column name="boxQcUsed" action="ADD" type="Boolean" nullable="true"/>
   </table>
@@ -1501,7 +1509,7 @@ INSERT INTO nor_sys_log (msg) VALUES ('migrated by 1.2.0');
 
 ```xml
 <!-- 20261023_100000_p1x2y3_fix_boxQcUsed_type.xml（新增） -->
-<changeUnit id="20261023_100000_p1x2y3" author="zhangsan" release="20261023">
+<changeUnit id="20261023_100000_p1x2y3" author="zhangsan" curVersion="20261023">
   <description>补丁：修正 boxQcUsed 类型</description>
   <depends on="20261021_100000_a1b2"/>
   <table name="nor_autoqc" action="ALTER">
@@ -1575,7 +1583,7 @@ INSERT INTO nor_sys_log (msg) VALUES ('migrated by 1.2.0');
   修正错误请新增变更单元文件，并用 <depends on="本文件 id"/> 声明依赖。
   详见文档 4.6 节「文件唯一性与补丁规范」。
 -->
-<changeUnit id="20261022_100000_a1b2c3" author="zhangsan" release="20261022">
+<changeUnit id="20261022_100000_a1b2c3" author="zhangsan" curVersion="20261022">
   ...
 </changeUnit>
 ```
@@ -1589,7 +1597,7 @@ INSERT INTO nor_sys_log (msg) VALUES ('migrated by 1.2.0');
   此文件由 Scanner 生成或手工编写，冻结后不可变更。
   后续所有结构变更请新增增量变更单元文件。
 -->
-<changeUnit id="00000000_000000_baseline" author="scanner" release="00000000">
+<changeUnit id="00000000_000000_baseline" author="scanner" curVersion="0000000000">
   ...
 </changeUnit>
 ```
@@ -2664,8 +2672,8 @@ public sealed class CompileDiagnostic
 | W008 | `MODIFY` 未声明 `defaultValue`（目标将无默认值）                            |
 | W009 | 文件字节不符合约定（CRLF / UTF-8 BOM），由 `check` 输出                     |
 | W010 | 列顺序（`AFTER` / `FIRST` / `REORDER`）被执行方言忽略                       |
-| W012 | `release` 与 `change_id` 日期不一致                                         |
-| W013 | 同一 `release` 跨天提交                                                     |
+| W012 | 已废弃：`id` 不再参与版本校验                                                   |
+| W013 | 同一 `curVersion` 跨天提交                                                     |
 | W014 | 增量补全基底缺失（无基线 / 表不在链 / 列不在链），该列退化为按已写内容生成  |
 | W015 | 列级 `charset` / `collate` 被非 MySQL 方言忽略                              |
 | W016 | 列级 `foreignKey` 被忽略（MySQL 的 `ADD/MODIFY COLUMN` 不支持内联外键）     |
@@ -2696,7 +2704,7 @@ public sealed class CompileDiagnostic
 
 | 码        | 触发                                                                                              |
 | --------- | ------------------------------------------------------------------------------------------------- |
-| E001–E007 | XML 解析失败 / 根节点非法 / 文件名不规范 / id 与文件名不一致 / `release` 缺失或格式非法或超前     |
+| E001–E007 | XML 解析失败 / 根节点非法 / 文件名不规范 / id 与文件名不一致 / `curVersion` 缺失或格式非法或超前     |
 | E010–E021 | 节点必填属性缺失（table name、newName、refTable、expression、type、length 等）                    |
 | E022–E024 | `<update>` 缺 `set` / `<clean>` 缺 `rules` / `<backfill>` 缺 `column`+`value`                     |
 | E025      | `onUpdate` 仅对 `DateTime` / `DateTimeOffset` 有效                                                |
@@ -2705,6 +2713,9 @@ public sealed class CompileDiagnostic
 | E028      | 增量模式的 `MODIFY` 未声明任何属性                                                                |
 | E029      | 同一变更单元内同一表同一列重复出现                                                                |
 | E040      | 基线已冻结，只允许 `CREATE` / `ADD` 类操作                                                        |
+| E128      | `preVersion` 格式非法或晚于/等于 `curVersion`                                                      |
+| E130      | 同一小时版本重复，或新单元版本等于已应用最高版本；阻断升级                                        |
+| E129      | `preVersion` 与变更链/状态文件中的前序版本不一致                                                  |
 | E060      | `defaultValue` 与列类型不匹配（数值列写了字符串 / 小数、`Boolean` 写了非 `true` / `false`）        |
 | E101–E105 | 重复 ADD / MODIFY 目标冲突 / ADD-DROP 矛盾 / RENAME 目标冲突 / RENAME 后仍引用旧名                |
 | E106–E110 | DROP 不存在列 / `depends` 指向不存在的单元 / 补丁缺 `depends` / 跨单元顺序矛盾 / 变更单元 id 重复 |
@@ -2721,7 +2732,7 @@ public sealed class CompileDiagnostic
 **输入（逻辑模型，语言中立）：**
 
 ```xml
-<changeUnit id="20261022_100000_a1b2c3" author="zhangsan" release="20261022">
+<changeUnit id="20261022_100000_a1b2c3" author="zhangsan" curVersion="20261022">
   <description>用户表增加手机号、国家代码、创建时间、更新时间</description>
   <table name="nor_user" action="ALTER">
     <column name="phone" action="ADD" type="String" length="20"
@@ -2874,7 +2885,7 @@ ALTER TABLE "nor_user" ADD COLUMN "modified_at" TEXT NULL DEFAULT CURRENT_TIMEST
       │
       │ 反向扫描（Scanner）
       ▼
-② 种子逻辑模型 XML（v0.0.0 基线，release="00000000"）
+② 种子逻辑模型 XML（v0.0.0 基线，curVersion="0000000000"）
       │
       │ 人工确认、修正
       ▼
@@ -2946,7 +2957,7 @@ C# 实体类（.cs 文件 / 编译后程序集）
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
-<changeUnit id="00000000_000000_baseline" author="scanner" release="00000000">
+<changeUnit id="00000000_000000_baseline" author="scanner" curVersion="0000000000">
   <description>基线：从 C# 实体反向生成（2026-10-22）</description>
 
   <table name="nor_user" action="CREATE" comment="用户表">
@@ -2998,7 +3009,7 @@ C# 实体类（.cs 文件 / 编译后程序集）
 apply 命令：
   1. 读 version_log/DbchronicleState.xml
   2. 若为空（首次接入）：
-     → 先执行基线（创建所有表），release = "00000000"
+     → 先执行基线（创建所有表），curVersion = "0000000000"
      → 基线也写入状态文件，changeId = 00000000_000000_baseline
   3. 再按 (release, change_id) 顺序执行增量变更单元
 ```
@@ -3014,7 +3025,7 @@ db-chronicle apply --config DbchronicleConfig.xml --mark-applied 00000000_000000
 
 ```xml
 <!-- 或手工编辑 version_log/DbchronicleState.xml -->
-<applied changeId="00000000_000000_baseline" release="00000000"
+<applied changeId="00000000_000000_baseline" curVersion="0000000000"
          appliedAt="2026-10-23 10:00:00" checksum="<文件的 SHA-256>"
          dialect="mysql" appliedBy="manual" description="基线（存量库接入）"
          failureAt="" failureStmt=""/>
@@ -3353,7 +3364,7 @@ version_log/
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <state>
-  <applied changeId="20261022_100000_a1b2c3" release="20261022"
+  <applied changeId="20261022_100000_a1b2c3" curVersion="20261022"
            appliedAt="2026-10-23 09:53:07" checksum="…" dialect="mysql"
            appliedBy="my-app" description="…" failureAt="" failureStmt="">
     <statements>
@@ -3384,7 +3395,7 @@ version_log/
 9. 释放互斥锁
 ```
 
-**数据库当前版本：** 取状态文件中已应用单元的 `release` 最大值。
+**数据库当前版本：** 取状态文件中已应用单元的 `curVersion` 最大值。
 
 **设计取舍：**
 
@@ -3423,7 +3434,7 @@ version_log/
 
 | 层     | 位置                                | 作用               |
 | ------ | ----------------------------------- | ------------------ |
-| 声明层 | 逻辑模型 `release` 属性             | 开发时声明版本归属 |
+| 声明层 | 逻辑模型 `curVersion` 属性             | 开发时声明版本归属 |
 | 权威层 | `version_log/DbchronicleState.xml`  | 记录已应用的变更   |
 | 审计层 | `version_log/{release}_dbupdate.md` | 记录实际执行的 SQL |
 
@@ -3796,7 +3807,7 @@ db-chronicle init --dialect postgresql --version 16
 数据库当前版本：无（未初始化）
 
 待应用：
-[ ] 00000000_000000_baseline  baseline            00000000  pending
+[ ] 00000000_000000_baseline  baseline            0000000000  pending
 [ ] 20261022_100000_a1b2c3    add phone           20261022  pending
 
 提示：首次接入需先执行 `db-chronicle apply` 应用基线。
@@ -3809,7 +3820,7 @@ db-chronicle init --dialect postgresql --version 16
 待应用版本：20261022
 
 已应用：
-[x] 00000000_000000_baseline  00000000  applied 2026-10-01 09:00 by scanner
+[x] 00000000_000000_baseline  0000000000  applied 2026-10-01 09:00 by scanner
 [x] 20261021_100000_a1b2c3    20261021  applied 2026-10-21 10:05 by zhangsan
 [x] 20261021_110000_d4e5f6    20261021  applied 2026-10-21 10:10 by zhangsan
 
@@ -3827,7 +3838,7 @@ db-chronicle init --dialect postgresql --version 16
 待应用版本：无
 
 已应用：
-[x] 00000000_000000_baseline  00000000  applied 2026-10-01 09:00 by scanner
+[x] 00000000_000000_baseline  0000000000  applied 2026-10-01 09:00 by scanner
 [x] 20261021_100000_a1b2c3    20261021  applied 2026-10-21 10:05 by zhangsan
 [x] 20261021_110000_d4e5f6    20261021  applied 2026-10-21 10:10 by zhangsan
 [x] 20261022_100000_p1x2y3    20261022  applied 2026-10-22 10:00 by zhangsan
@@ -3878,7 +3889,7 @@ CI 靠退出码判断成败，不能依赖 stdout 文本。所有命令统一使
 | 码  | 含义                                                                    | 典型命令                                              |
 | --- | ----------------------------------------------------------------------- | ----------------------------------------------------- |
 | 0   | 成功；`status` 表示"数据库已是最新"                                     | 全部                                                  |
-| 1   | 参数错误 / 前置校验失败（文件名不合规、`release` 格式错、缺 `depends`） | 全部                                                  |
+| 1   | 参数错误 / 前置校验失败（文件名不合规、`curVersion` 格式错、缺 `depends`） | 全部                                                  |
 | 2   | 有待应用变更（仅 `status` 使用，用于 CI 判断"是否需要跑 apply"）        | `status`                                              |
 | 3   | 执行失败 / 校验失败（SQL 报错、checksum 不一致、文件丢失）              | `apply` `verify-checksum`                             |
 | 4   | 无法获取库级互斥锁（另一进程正在 apply）                                | `apply`                                               |
@@ -4103,7 +4114,7 @@ DbChronicle/
 
 | 项目                                   | 形态     | 依赖                                                                                                | 许可证     |
 | -------------------------------------- | -------- | --------------------------------------------------------------------------------------------------- | ---------- |
-| `DbChronicle`（核心库）                | 库       | 无（零第三方依赖，`netstandard2.0`）                                                                | MIT        |
+| `DbChronicle`（核心库）                | 库       | 无（零第三方依赖，`netstandard2.0` / `net6.0` / `net8.0` / `net48`）                                                                | MIT        |
 | Scanner（C# 反射）/ Database / CodeGen | 内置模块 | 核心库内 `Scanner/`、`Scanner/Database/`、`CodeGen/`                                                | MIT        |
 | `DbChronicle.Cli`                      | 工具     | 核心库 + Executor.AdoNet + Scanner.Source + Scanner.Languages                                       | MIT        |
 | `DbChronicle.Executor.AdoNet`          | 库       | 核心库 + MySqlConnector (MIT) / Npgsql (PostgreSQL) / SqlClient (MIT) / Microsoft.Data.Sqlite (MIT) | MIT        |
@@ -4183,7 +4194,7 @@ CI 流水线调用 `DbChronicle.Cli` 工具，连接信息通过 Secrets 注入�
 ### 11.1 第一版（MVP，1~2 周）
 
 - [x] 工具集配置加载 + 默认配置生成
-- [x] 变更单元 XML 解析（含 `release` 属性校验）
+- [x] 变更单元 XML 解析（含 `curVersion` 属性校验）
 - [x] 操作模型（列 + 索引 + 外键 + 主键 + 唯一约束）
 - [x] 逻辑类型 20 种 + 类型映射（MySQL）
 - [x] MySQL 方言
@@ -4313,8 +4324,8 @@ CI 流水线调用 `DbChronicle.Cli` 工具，连接信息通过 Secrets 注入�
 | 是否用 ORM 方言           | **不用**                                 | 自实现 200~300 行/方言，零依赖，完全可控                                                   |
 | 数据库连接                | 原生驱动                                 | MySqlConnector (MIT) / Npgsql (PostgreSQL) / SqlClient (MIT) / Microsoft.Data.Sqlite (MIT) |
 | 版本记录                  | 数据库表，首次 apply 自动创建            | 幂等、可审计、多环境一致                                                                   |
-| 版本号来源                | 逻辑模型 `release` 属性                  | 变更的自然属性，开发时声明                                                                 |
-| 版本号格式                | `yyyyMMdd`                               | 精确到天，简单直观                                                                         |
+| 版本号来源                | 逻辑模型 `curVersion` 属性                  | 变更的自然属性，开发时声明                                                                 |
+| 版本号格式                | `yyyyMMddHH`                             | 精确到小时，同日多批次可区分                                                               |
 | 版本号权威来源            | 数据库 `MAX(release)`                    | 实际应用的版本为准                                                                         |
 | config 是否维护版本号     | 否                                       | 避免手动维护，消除 config 与数据库不一致                                                   |
 | 日志文件夹定位            | 审计层                                   | 记录实际执行的 SQL                                                                         |
@@ -4415,7 +4426,7 @@ CI 流水线调用 `DbChronicle.Cli` 工具，连接信息通过 Secrets 注入�
 **migrations/20261022_100000_a1b2c3_add_phone_to_user.xml：**
 
 ```xml
-<changeUnit id="20261022_100000_a1b2c3" author="zhangsan" release="20261022">
+<changeUnit id="20261022_100000_a1b2c3" author="zhangsan" curVersion="20261022">
   <description>用户表增加手机号</description>
   <table name="nor_user" action="ALTER">
     <column name="phone" action="ADD" type="String" length="20"
@@ -4494,7 +4505,7 @@ Get-Content .\version_log\dev\DbchronicleState.xml
 ```xml
 <!-- DbchronicleState.xml 结构（节选） -->
 <state>
-  <applied changeId="20261022_100000_a1b2c3" release="20261022"
+  <applied changeId="20261022_100000_a1b2c3" curVersion="20261022"
            appliedAt="2026-10-23 09:53:07" checksum="…" dialect="mysql"
            appliedBy="my-app" description="…" failureAt="" failureStmt="" />
 </state>
@@ -4520,7 +4531,7 @@ Get-Content .\version_log\dev\DbchronicleState.xml
 ```
 Src/
 ├── DbChronicle.sln
-├── DbChronicle/                       核心库（netstandard2.0，零第三方依赖，nuget: DbChronicle）
+├── DbChronicle/                       核心库（netstandard2.0 / net6.0 / net8.0 / net48 多目标，零第三方依赖，nuget: DbChronicle）
 │   ├── Common/                        枚举（Enums/）+ 列合并 + 内嵌类型映射（Resources/dialects/）
 │   ├── Models/                        数据模型（一文件一类型）：ChangeUnit、Operations/、StructureModel、
 │   │                                  各 Options / Result、以及 ScanResult 等
@@ -4554,7 +4565,7 @@ Tools/
 
 | 包                              | 内容                                                                                                    | 依赖                                                                                       |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `DbChronicle`                   | `lib/netstandard2.0/DbChronicle.dll`：编译、检查、版本编排、回滚、C# 反射扫描、数据库反向扫描、代码生成 | **无第三方依赖**（纯 BCL）                                                                 |
+| `DbChronicle`                   | `lib/netstandard2.0`、`lib/net6.0`、`lib/net8.0`、`lib/net48` 下的 `DbChronicle.dll`：编译、检查、版本编排、回滚、C# 反射扫描、数据库反向扫描、代码生成 | **无第三方依赖**（纯 BCL）                                                                 |
 | `DbChronicle.Executor.AdoNet`   | ADO.NET 执行器与库级锁                                                                                  | `DbChronicle` + MySqlConnector / Npgsql / Microsoft.Data.SqlClient / Microsoft.Data.Sqlite |
 | `DbChronicle.Executor.EfCore`   | EF Core 执行器（复用宿主 `DbContext`）                                                                  | `DbChronicle` + Microsoft.EntityFrameworkCore(.Relational)                                 |
 | `DbChronicle.Scanner.Source`    | Roslyn 源码扫描（`scan` 的 source 模式）                                                                | `DbChronicle` + Microsoft.CodeAnalysis.CSharp                                              |
@@ -4678,7 +4689,7 @@ Tools/
 
 MySQL 实测中发现并修复的问题（已加回归测试）：
 
-1. 版本表列名 `release` 是 MySQL 保留字，早期 SQL 未加引号导致 `CREATE TABLE` 语法错误 → 现在按方言引用标识符（`` `release` `` / `"release"` / `[release]`）。
+1. 早期版本表列名 `release` 是 MySQL 保留字，未加引号导致 `CREATE TABLE` 语法错误 → 当前逻辑模型与状态文件统一使用 `curVersion`，不再读取旧 `release`。
 2. `apply --dry-run` 原本也会建版本表，与"只读"承诺不符 → 改为 dry-run 只读，表不存在时按空记录处理。
 
 ### 16.7 2026-10-23 全量整改记录（审计后）
@@ -4748,12 +4759,12 @@ MySQL 实测中发现并修复的问题（已加回归测试）：
 | 数据节点 | `update` / `clean` 的赋值列存在性、`seed` 行值个数（E118） |
 | 四入口一致 | `check` / `compile` / `apply` / `EmbeddedApi.Check()` 均执行链校验；`compile` 与 `apply` 在链非法时直接拒绝（`ExitCode=1`） |
 | 既有表模式 | 新增 `options.strictReferenceCheck`（默认 true，零配置模式默认 false）与 CLI `--strict-reference-check`；Demo 配置设为 false（表由既有系统创建） |
-| C2 发布版本链 | E121（迟交）、W046（补丁迟交）、E122（封版清单漂移）、E123（版本空洞）、E127（升级顺序倒挂：待应用单元低于已应用最高版本）、`release --freeze` 命令、`--accept-late-submission`；清单落在 `paths.releases`（默认 `./releases`）。`apply` 遇链/顺序校验错误抛 `ChainValidationException`（带 Diagnostics），CLI 打印后退出 1 |
+| C2 发布版本链 | 版本号主参数由 `release` 改为 `curVersion`（旧 `release` 兼容读取），新增 `preVersion` 显式声明前序版本：E128（格式/顺序非法）、E129（与链上或状态文件中的前序版本不一致）、E121（迟交）、W046（补丁迟交）、E122（封版清单漂移）、E123（版本空洞）、E127（升级顺序倒挂：待应用单元低于已应用最高版本）、`release --freeze` 命令、`--accept-late-submission`；清单落在 `paths.releases`（默认 `./releases`）。`apply` 遇链/顺序校验错误抛 `ChainValidationException`（带 Diagnostics），CLI 打印后退出 1 |
 | C3 能力版本链 | `database.capabilityLevel` + `options.versionDriftPolicy`：E120（strict）、W043（warn）、W045（旧状态缺字段）；状态文件 `<applied>` 记录 `dialectVersion` / `capabilityLevel` |
 
 未实现并按分期保留：W041 / W042、V 类探针（`verifyDataBeforeTighten`）、C2 的 E124 / W047、C3 的 W044 与 SQL 快照 diff、基线种子（§15）、检查的顺序推进性能优化。
 
-验证：`DbChronicle.Tests` 264 通过（`ChainCheckTests` 27 + `ReleaseChainTests` 16）、`Cli.Tests` 44、`IntegrationTests` 35、`Scanner.Tests` 7；`Test/DbChronicle.Demo` 的 `check` 恢复通过（6 个单元，仅剩 W009/W022 提示）。
+验证：`DbChronicle.Tests` 268 通过（`ChainCheckTests` 27 + `ReleaseChainTests` 20）、`Cli.Tests` 44、`IntegrationTests` 35、`Scanner.Tests` 7；`Test/DbChronicle.Demo` 的 `check` 恢复通过（6 个单元，仅剩 W009/W022 提示）。
 
 ---
 

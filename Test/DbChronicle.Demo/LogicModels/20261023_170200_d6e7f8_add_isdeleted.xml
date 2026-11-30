@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<changeUnit id="20261023_170200_d6e7f8" author="demo" release="20261023">
+<changeUnit id="20261023_170200_d6e7f8" author="demo" curVersion="202610231720261023>
   <description>所有表补充 isdeleted 字段</description>
 
   <table name="*" action="ALTER">

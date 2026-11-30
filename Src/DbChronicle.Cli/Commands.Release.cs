@@ -13,13 +13,13 @@ namespace DbChronicle.Cli
             var release = args.Get("freeze", null);
             if (string.IsNullOrEmpty(release))
             {
-                throw new CliFailureException(ExitCodes.Usage, "用法：release --freeze <yyyyMMdd> [--sealed-by <who>]");
+                throw new CliFailureException(ExitCodes.Usage, "用法：release --freeze <yyyyMMddHH> [--sealed-by <who>]");
             }
 
-            release = release.Trim();
+            release = NormalizeRelease(release.Trim());
             if (!IsReleaseDate(release))
             {
-                throw new CliFailureException(ExitCodes.Usage, "release 必须为 yyyyMMdd：" + release);
+                throw new CliFailureException(ExitCodes.Usage, "release 必须为 yyyyMMddHH：" + release);
             }
 
             var store = new ReleaseManifestStore(config);
@@ -42,9 +42,18 @@ namespace DbChronicle.Cli
             return ExitCodes.Success;
         }
 
+        private static string NormalizeRelease(string value)
+        {
+            if (value.Length == 8)
+            {
+                return value + "00";
+            }
+            return value;
+        }
+
         private static bool IsReleaseDate(string value)
         {
-            if (value.Length != 8)
+            if (value.Length != 10)
             {
                 return false;
             }

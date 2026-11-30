@@ -820,7 +820,7 @@ namespace DbChronicle.Compilation.Compiler
             {
                 stringBuilder.Append("-- ChangeUnit: ").AppendLine(unit.Id);
                 stringBuilder.Append("-- Author: ").AppendLine(unit.Author ?? "");
-                stringBuilder.Append("-- Release: ").AppendLine(unit.Release ?? "");
+                stringBuilder.Append("-- Release: ").AppendLine(unit.CurVersion ?? "");
                 stringBuilder.Append("-- Description: ").AppendLine(unit.Description ?? "");
                 stringBuilder.Append("-- Dialect: ").Append(_dialect.Name).Append(' ')
                     .AppendLine(_dialect.Version ?? "");

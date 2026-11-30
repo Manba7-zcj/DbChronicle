@@ -15,8 +15,8 @@
     net48 不生成 app.config：SDK 默认写入的 supportedRuntime(sku=.NETFramework,Version=v4.8)
     会让 exe 在部分机器上以 side-by-side 配置错误启动失败；本工具零第三方依赖，不需要 binding redirect。
   -->
-  <!-- Linux/macOS 没有 .NET Framework 引用程序集：CI 用 -p:NoNetFx=true 跳过 net48 -->
-  <PropertyGroup Condition="'$(NoNetFx)' == 'true'">
+  <!-- Linux/macOS 没有 .NET Framework 引用程序集：自动跳过 net48；也可用 -p:NoNetFx=true 显式跳过 -->
+  <PropertyGroup Condition="'$(NoNetFx)' == 'true' or '$(OS)' != 'Windows_NT'">
     <TargetFrameworks>net6.0;net8.0</TargetFrameworks>
   </PropertyGroup>
 
@@ -76,27 +76,27 @@
   <Target Name="CopyPluginOutputs" AfterTargets="Build" Condition="'$(TargetFramework)' == 'net8.0'">
     <!-- 清理早期扁平布局残留（plugins/*.dll 与 plugins/runtimes），否则会优先加载到旧版插件 -->
     <ItemGroup>
-      <_StaleFlatPlugin Include="$(OutDir)plugins\*.dll" />
+      <_StaleFlatPlugin Include="$(OutDir)plugins/*.dll" />
     </ItemGroup>
     <Delete Files="@(_StaleFlatPlugin)" ContinueOnError="true" />
-    <RemoveDir Directories="$(OutDir)plugins\runtimes" ContinueOnError="true" />
+    <RemoveDir Directories="$(OutDir)plugins/runtimes" ContinueOnError="true" />
 
     <ItemGroup>
-      <_AdoNetFiles Include="..\DbChronicle.Executor.AdoNet\bin\$(Configuration)\net8.0\**\*.*"
-                    Exclude="..\DbChronicle.Executor.AdoNet\bin\$(Configuration)\net8.0\DbChronicle.dll;..\DbChronicle.Executor.AdoNet\bin\$(Configuration)\net8.0\ref\**\*.*;..\DbChronicle.Executor.AdoNet\bin\$(Configuration)\net8.0\**\*.pdb" />
-      <_SourceFiles Include="..\DbChronicle.Scanner.Source\bin\$(Configuration)\net8.0\**\*.*"
-                    Exclude="..\DbChronicle.Scanner.Source\bin\$(Configuration)\net8.0\DbChronicle.dll;..\DbChronicle.Scanner.Source\bin\$(Configuration)\net8.0\ref\**\*.*;..\DbChronicle.Scanner.Source\bin\$(Configuration)\net8.0\**\*.pdb" />
-      <_LanguageFiles Include="..\DbChronicle.Scanner.Languages\bin\$(Configuration)\net8.0\**\*.*"
-                      Exclude="..\DbChronicle.Scanner.Languages\bin\$(Configuration)\net8.0\DbChronicle.dll;..\DbChronicle.Scanner.Languages\bin\$(Configuration)\net8.0\ref\**\*.*;..\DbChronicle.Scanner.Languages\bin\$(Configuration)\net8.0\**\*.pdb" />
+      <_AdoNetFiles Include="../DbChronicle.Executor.AdoNet/bin/$(Configuration)/net8.0/**/*.*"
+                    Exclude="../DbChronicle.Executor.AdoNet/bin/$(Configuration)/net8.0/DbChronicle.dll;../DbChronicle.Executor.AdoNet/bin/$(Configuration)/net8.0/ref/**/*.*;../DbChronicle.Executor.AdoNet/bin/$(Configuration)/net8.0/**/*.pdb" />
+      <_SourceFiles Include="../DbChronicle.Scanner.Source/bin/$(Configuration)/net8.0/**/*.*"
+                    Exclude="../DbChronicle.Scanner.Source/bin/$(Configuration)/net8.0/DbChronicle.dll;../DbChronicle.Scanner.Source/bin/$(Configuration)/net8.0/ref/**/*.*;../DbChronicle.Scanner.Source/bin/$(Configuration)/net8.0/**/*.pdb" />
+      <_LanguageFiles Include="../DbChronicle.Scanner.Languages/bin/$(Configuration)/net8.0/**/*.*"
+                      Exclude="../DbChronicle.Scanner.Languages/bin/$(Configuration)/net8.0/DbChronicle.dll;../DbChronicle.Scanner.Languages/bin/$(Configuration)/net8.0/ref/**/*.*;../DbChronicle.Scanner.Languages/bin/$(Configuration)/net8.0/**/*.pdb" />
     </ItemGroup>
     <Copy SourceFiles="@(_AdoNetFiles)"
-          DestinationFiles="@(_AdoNetFiles->'$(OutDir)plugins\adonet\%(RecursiveDir)%(Filename)%(Extension)')"
+          DestinationFiles="@(_AdoNetFiles->'$(OutDir)plugins/adonet/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" ContinueOnError="true" />
     <Copy SourceFiles="@(_SourceFiles)"
-          DestinationFiles="@(_SourceFiles->'$(OutDir)plugins\scanner-source\%(RecursiveDir)%(Filename)%(Extension)')"
+          DestinationFiles="@(_SourceFiles->'$(OutDir)plugins/scanner-source/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" ContinueOnError="true" />
     <Copy SourceFiles="@(_LanguageFiles)"
-          DestinationFiles="@(_LanguageFiles->'$(OutDir)plugins\scanner-languages\%(RecursiveDir)%(Filename)%(Extension)')"
+          DestinationFiles="@(_LanguageFiles->'$(OutDir)plugins/scanner-languages/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" ContinueOnError="true" />
   </Target>
 
@@ -107,20 +107,20 @@
     打包前必须先构建插件（见 Tools/pack.ps1），且必须 -p:ToolPack=true。
   -->
   <ItemGroup Condition="'$(IncludeAdoNet)' == 'true'">
-    <None Include="..\DbChronicle.Executor.AdoNet\bin\$(Configuration)\net8.0\**\*.*"
-          Exclude="..\DbChronicle.Executor.AdoNet\bin\$(Configuration)\net8.0\DbChronicle.dll;..\DbChronicle.Executor.AdoNet\bin\$(Configuration)\net8.0\ref\**\*.*;..\DbChronicle.Executor.AdoNet\bin\$(Configuration)\net8.0\**\*.pdb"
+    <None Include="../DbChronicle.Executor.AdoNet/bin/$(Configuration)/net8.0/**/*.*"
+          Exclude="../DbChronicle.Executor.AdoNet/bin/$(Configuration)/net8.0/DbChronicle.dll;../DbChronicle.Executor.AdoNet/bin/$(Configuration)/net8.0/ref/**/*.*;../DbChronicle.Executor.AdoNet/bin/$(Configuration)/net8.0/**/*.pdb"
           Pack="true" PackagePath="tools/net8.0/any/plugins/adonet/" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(IncludeScannerSource)' == 'true'">
-    <None Include="..\DbChronicle.Scanner.Source\bin\$(Configuration)\net8.0\**\*.*"
-          Exclude="..\DbChronicle.Scanner.Source\bin\$(Configuration)\net8.0\DbChronicle.dll;..\DbChronicle.Scanner.Source\bin\$(Configuration)\net8.0\ref\**\*.*;..\DbChronicle.Scanner.Source\bin\$(Configuration)\net8.0\**\*.pdb"
+    <None Include="../DbChronicle.Scanner.Source/bin/$(Configuration)/net8.0/**/*.*"
+          Exclude="../DbChronicle.Scanner.Source/bin/$(Configuration)/net8.0/DbChronicle.dll;../DbChronicle.Scanner.Source/bin/$(Configuration)/net8.0/ref/**/*.*;../DbChronicle.Scanner.Source/bin/$(Configuration)/net8.0/**/*.pdb"
           Pack="true" PackagePath="tools/net8.0/any/plugins/scanner-source/" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(IncludeScannerLanguages)' == 'true'">
-    <None Include="..\DbChronicle.Scanner.Languages\bin\$(Configuration)\net8.0\**\*.*"
-          Exclude="..\DbChronicle.Scanner.Languages\bin\$(Configuration)\net8.0\DbChronicle.dll;..\DbChronicle.Scanner.Languages\bin\$(Configuration)\net8.0\ref\**\*.*;..\DbChronicle.Scanner.Languages\bin\$(Configuration)\net8.0\**\*.pdb"
+    <None Include="../DbChronicle.Scanner.Languages/bin/$(Configuration)/net8.0/**/*.*"
+          Exclude="../DbChronicle.Scanner.Languages/bin/$(Configuration)/net8.0/DbChronicle.dll;../DbChronicle.Scanner.Languages/bin/$(Configuration)/net8.0/ref/**/*.*;../DbChronicle.Scanner.Languages/bin/$(Configuration)/net8.0/**/*.pdb"
           Pack="true" PackagePath="tools/net8.0/any/plugins/scanner-languages/" />
   </ItemGroup>
 

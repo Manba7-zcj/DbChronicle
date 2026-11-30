@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<changeUnit id="20261028_120111_c10010" author="ops-test" release="20261028">
+<changeUnit id="20261028_120111_c10010" author="ops-test" curVersion="202610281220261028>
   <description>第 10 类 触发器操作：CREATE（rawSql 透传，BEGIN…END 块）/ DROP</description>
 
   <trigger name="trg_t10_after_insert">

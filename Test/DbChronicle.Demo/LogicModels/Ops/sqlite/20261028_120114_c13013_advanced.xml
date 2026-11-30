@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<changeUnit id="20261028_120114_c13013" author="ops-test" release="20261028">
+<changeUnit id="20261028_120114_c13013" author="ops-test" curVersion="202610281220261028>
   <description>第 13 类 高级对象：同义词 13.6（视图模拟）/ 分区 13.4（多表 + UNION 视图模拟）；引擎/字符集/表空间/权限见 T13b 与报告说明</description>
 
   <rawSql name="dcops_t13_synonym"><![CDATA[

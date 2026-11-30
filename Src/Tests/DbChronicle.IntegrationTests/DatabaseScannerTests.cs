@@ -102,7 +102,7 @@ namespace DbChronicle.IntegrationTests
                 xml = scanner.GenerateXml(result, "scanner", "2026-10-26");
             }
 
-            Assert.Contains("<changeUnit id=\"00000000_000000_baseline\"", xml);
+            Assert.Contains("<changeUnit id=\"0000000000_baseline\"", xml);
             Assert.Contains("<table name=\"nor_user\" action=\"CREATE\">", xml);
             Assert.Contains("<column name=\"id\" action=\"ADD\" type=\"Int64\"", xml);
             Assert.Contains("<index name=\"uk_user_name\" action=\"ADD\" unique=\"true\">", xml);

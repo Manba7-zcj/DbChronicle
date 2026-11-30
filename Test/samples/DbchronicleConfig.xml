@@ -6,7 +6,7 @@
   <paths migrations="./migrations"
          versionLog="./version_log/${environment}"
          output="./output" />
-  <baseline file="./migrations/00000000_000000_baseline.xml" frozen="true" frozenAt="2026-10-22" />
+  <baseline file="./migrations/0000000000_baseline.xml" frozen="true" frozenAt="2026-10-22" />
   <options quoteIdentifiers="true" includeComments="true" includeRollback="false"
            statementDelimiter=";"
            lockTimeoutSeconds="10" incrementalModify="true" />

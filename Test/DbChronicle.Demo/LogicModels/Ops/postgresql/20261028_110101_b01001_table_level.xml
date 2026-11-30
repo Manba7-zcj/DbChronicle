@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<changeUnit id="20261028_110101_b01001" author="ops-test" release="20261028">
+<changeUnit id="20261028_110101_b01001" author="ops-test" curVersion="202610281120261028>
   <description>第 1 类 表级操作：CREATE 1.1 / DROP 1.2 / RENAME 1.3 / COMMENT 1.4 / TABLESPACE 1.7 / REBUILD 1.8（ENGINE/CHARSET 见 T13b → E047）</description>
 
   <table name="dcops_t01_base" action="CREATE" comment="表级操作-初始注释">

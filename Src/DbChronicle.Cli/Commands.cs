@@ -83,8 +83,18 @@ namespace DbChronicle.Cli
                 throw new CliFailureException(ExitCodes.Usage, "缺少 --description 参数");
             }
 
+            var preVersion = args.Get("preVersion", null);
+            if (string.IsNullOrEmpty(preVersion))
+            {
+                preVersion = new ChangeUnitLoader(config).LoadAll()
+                    .Where(x => !x.IsBaseline && !string.IsNullOrEmpty(x.CurVersion))
+                    .Select(x => x.CurVersion)
+                    .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+                    .LastOrDefault() ?? "00000000";
+            }
+
             var path = ChangeUnitFactory.Create(config.ResolveMigrationsPath(), description,
-                args.Get("release", null), args.Get("author", null));
+                args.Get("curVersion", null), args.Get("author", null), preVersion);
             Console.WriteLine(path);
             return ExitCodes.Success;
         }

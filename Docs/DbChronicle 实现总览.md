@@ -10,13 +10,13 @@
 
 | 层 | 工程 | 说明 |
 | --- | --- | --- |
-| 核心库 | `Src/DbChronicle`（netstandard2.0，零第三方依赖） | 解析、编译、校验、执行编排、状态/审计、内嵌 API、扫描与代码生成 |
-| CLI | `Src/DbChronicle.Cli`（net8.0 / net6.0 / net48） | 命令宿主：参数解析、插件加载、异常 → 退出码 |
+| 核心库 | `Src/DbChronicle`（netstandard2.0 / net6.0 / net8.0 / net48 多目标，零第三方依赖） | 解析、编译、校验、执行编排、状态/审计、内嵌 API、扫描与代码生成 |
+| CLI | `Src/DbChronicle.Cli`（net8.0 / net6.0 / net48；非 Windows 自动跳过 net48） | 命令宿主：参数解析、插件加载、异常 → 退出码 |
 | 执行器插件 | `DbChronicle.Executor.AdoNet`、`DbChronicle.Executor.EfCore` | `IDbExecutor` / `IDbLock` 实现（MySQL、MariaDB、PostgreSQL、SQL Server、SQLite） |
 | 扫描插件 | `DbChronicle.Scanner.Source`、`DbChronicle.Scanner.Languages` | 源码 / 语言反向扫描 |
-| 测试 | `Src/Tests`（Tests / Cli.Tests / IntegrationTests / Scanner.Tests） | 当前 264 + 44 + 35 + 7 = 350 条全绿 |
+| 测试 | `Src/Tests`（Tests / Cli.Tests / IntegrationTests / Scanner.Tests） | 当前 268 + 44 + 35 + 7 = 354 条全绿 |
 
-核心库约 16.4k 行，诊断码 65 个（`Src/DbChronicle/Diagnostics/DiagnosticCodes.cs`）。
+核心库约 16.4k 行，诊断码 67 个（`Src/DbChronicle/Diagnostics/DiagnosticCodes.cs`）。
 
 约定：一个文件一个类型；枚举在 `Common/Enums`；目录名 = 命名空间；代码不写注释（需要说明的写进文档或 XML 的 `<description>`）。
 
@@ -37,7 +37,7 @@ check（离线）
   │ ④ ConsequenceChecker（L5 后果规则）
   │ ⑤ ReleaseChecker（E121 迟交 / E122 封版清单漂移）
   ▼
-release --freeze <yyyyMMdd>   → releases/<release>.release.xml（不可变清单）
+release --freeze <yyyyMMddHH>   → releases/<release>.release.xml（不可变清单）
   ▼
 compile                       先过 ChainValidator，再生成 SQL
   ▼
@@ -49,7 +49,7 @@ status / verify-checksum / rollback / backfill-logs
 ### 2.1 单元加载与排序
 
 - `ChangeUnitLoader.Sort`：`OrderBy(release).ThenBy(id)`，大小写不敏感；
-- `release` 由解析器校验为 `yyyyMMdd`（否则 E006），所以字符串比较等价于时间比较；基线 `00000000` 自然排最前；
+- `curVersion` 由解析器校验为 `yyyyMMddHH`（否则 E006），所以字符串比较等价于时间比较；基线 `0000000000` 自然排最前；
 - `apply` 在 `SchemaExecutor.ApplyWith` 内会再排一次，避免调用方传入乱序集合；
 - `compile` / `check` / 内嵌 API 使用的都是排好序的列表。
 
@@ -167,7 +167,7 @@ catch (DbChronicleException ex)
 
 ```text
 db-chronicle init | new | compile | check | upgrade(apply) | status | verify-checksum
-             release --freeze <yyyyMMdd> | rollback | scan | scan-db | codegen | plugin
+             release --freeze <yyyyMMddHH> | rollback | scan | scan-db | codegen | plugin
 ```
 
 常用参数：`--config` / `--no-config` / `--migrations` / `--dialect` / `--db-version` / `--environment` / `--version-log` / `--output-dir` / `--statement-delimiter` / `--lock-timeout` / `--commit-scope` / `--commit-batch-size` / `--strict-reference-check` / `--accept-late-submission` / `--releases` / `--capability-level` / `--version-drift-policy`；`apply` 另有 `--dry-run` / `--restart` / `--continue-on-error` / `--mark-applied` / `--check-drift` / `--backfill-logs`。
@@ -241,6 +241,7 @@ dotnet test  Src/DbChronicle.sln     # 264 + 44 + 35 + 7 = 350 全绿
 | W041 时间小数秒 / W042 PG `BYTEA` 长度 | 未实现（需要更细的类型模型与方言感知） |
 | V 类探针 SQL、`verifyDataBeforeTighten` | 未实现（v1.1） |
 | C3 的 W044 降级台账、SQL 快照 diff | 未实现；W043 目前只比较能力级别字段 |
+| C2 的 `curVersion` / `preVersion` 显式链检查（E128/E129/E130） | 已实现；`release` 已移除，同一小时禁止多个单元 |
 | C2 的 E124 链头锚定、W047 多链头 | 未实现（默认关闭的可选机制） |
 | 基线种子（E125/E126、W048/W049） | 未实现 |
 | 检查顺序推进性能 | 仍为每单元全链重放（N 大时有成本） |

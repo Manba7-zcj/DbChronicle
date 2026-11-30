@@ -114,7 +114,7 @@ namespace DbChronicle.Cli
             new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
             {
                 { "init", new[] { "dialect", "db-version", "version" } },
-                { "new", new[] { "description", "desc", "release", "author" } },
+                { "new", new[] { "description", "desc", "curVersion", "preVersion", "author" } },
                 { "compile", new[] { "output-dir", "out", "split", "all-dialects", "change-id", "pending", "emit", "pipe", "since" } },
                 { "check", new[] { "strict-warnings" } },
                 { "upgrade", new[] { "dry-run", "mark-applied", "restart", "continue-on-error", "check-drift", "backfill-logs" } },
@@ -209,7 +209,7 @@ namespace DbChronicle.Cli
             Console.WriteLine("  upgrade               执行待应用的变更单元，写入状态与审计（别名 apply）");
             Console.WriteLine("                        （--dry-run / --restart / --check-drift /");
             Console.WriteLine("                        --continue-on-error / --mark-applied <id> / --backfill-logs）");
-            Console.WriteLine("  status                查看版本托管状态（读本地状态文件，--release <yyyyMMdd>）");
+            Console.WriteLine("  status                查看版本托管状态（读本地状态文件，--release <yyyyMMddHH>）");
             Console.WriteLine("  verify-checksum       校验已应用文件的 checksum（读本地状态文件；旧名 verify 仍兼容）");
             Console.WriteLine("  scan --from <kind>    反向生成基线草案（--output-file <file>）");
             Console.WriteLine("                        --from source   需 --source <dir>（--language csharp|java|go|typescript|auto）");
@@ -219,8 +219,8 @@ namespace DbChronicle.Cli
             Console.WriteLine("  scan-db               等价 scan --from database");
             Console.WriteLine("                        （--include-tables a,b / --exclude-tables c / --no-indexes 等开关）");
             Console.WriteLine("  codegen               由 migrations 生成实体代码（--language <lang> --output-dir <dir> --namespace <ns>）");
-            Console.WriteLine("  rollback --target-release <yyyyMMdd>  生成回滚 SQL（默认 dry-run，加 --apply 执行）");
-            Console.WriteLine("  release --freeze <yyyyMMdd>           生成不可变封版清单（releases/<release>.release.xml，可加 --sealed-by）");
+            Console.WriteLine("  rollback --target-release <yyyyMMddHH>  生成回滚 SQL（默认 dry-run，加 --apply 执行）");
+            Console.WriteLine("  release --freeze <yyyyMMddHH>           生成不可变封版清单（releases/<release>.release.xml，可加 --sealed-by）");
             Console.WriteLine("  plugin list|disable|enable <name> 查看/启停已部署的插件（状态存用户目录，工具升级后仍有效）");
             Console.WriteLine();
             Console.WriteLine("通用选项：--config <path>（默认 DbchronicleConfig.xml，缺失时自动生成）");

@@ -17,6 +17,7 @@ namespace DbChronicle.Compilation.Checks
         public static IReadOnlyList<CompileDiagnostic> Check(IReadOnlyList<ChangeUnit> units, DbChronicleConfig config)
         {
             var diagnostics = new List<CompileDiagnostic>();
+            CheckVersionChain(units, diagnostics);
             CheckLateSubmission(units, config, diagnostics);
             CheckManifests(units, config, diagnostics);
             return diagnostics;
@@ -57,9 +58,9 @@ namespace DbChronicle.Compilation.Checks
         {
             var diagnostics = new List<CompileDiagnostic>();
             AppliedChange max = null;
-            foreach (var record in applied.Where(x => !x.HasFailure && !string.IsNullOrEmpty(x.Release)))
+            foreach (var record in applied.Where(x => !x.HasFailure && !string.IsNullOrEmpty(x.CurVersion)))
             {
-                if (max == null || Compare(record.Release, record.ChangeId, max.Release, max.ChangeId) > 0)
+                if (max == null || Compare(record.CurVersion, record.ChangeId, max.CurVersion, max.ChangeId) > 0)
                 {
                     max = record;
                 }
@@ -73,19 +74,39 @@ namespace DbChronicle.Compilation.Checks
             var appliedIds = new HashSet<string>(
                 applied.Where(x => !x.HasFailure).Select(x => x.ChangeId),
                 StringComparer.OrdinalIgnoreCase);
-            var pending = units
-                .Where(x => !appliedIds.Contains(x.Id) && !x.IsBaseline && !string.IsNullOrEmpty(x.Release)
-                    && Compare(x.Release, x.Id, max.Release, max.ChangeId) < 0)
+            var unapplied = units
+                .Where(x => !appliedIds.Contains(x.Id) && !x.IsBaseline && !string.IsNullOrEmpty(x.CurVersion))
                 .ToList();
 
-            foreach (var unit in pending)
+            foreach (var unit in unapplied.Where(x => Compare(x.CurVersion, x.Id, max.CurVersion, max.ChangeId) < 0))
             {
-                var message = "升级顺序倒挂：待应用单元 " + unit.Id + "（release " + unit.Release
-                    + "）低于已应用最高版本 " + max.Release + " / " + max.ChangeId
-                    + "；请改用新 release，或显式接受迟交";
+                var message = "升级顺序倒挂：待应用单元 " + unit.Id + "（curVersion " + unit.CurVersion
+                    + "）低于已应用最高版本 " + max.CurVersion + " / " + max.ChangeId
+                    + "；请改用新 curVersion，或显式接受迟交";
                 diagnostics.Add(config.Options.AllowLateSubmission
                     ? Warning(DiagnosticCodes.LateSubmissionPatch, unit.Id, message)
                     : Error(DiagnosticCodes.UpgradeOrderRegression, unit.Id, null, message));
+            }
+
+            foreach (var unit in unapplied.Where(x => string.Equals(x.CurVersion, max.CurVersion, StringComparison.OrdinalIgnoreCase)))
+            {
+                diagnostics.Add(Error(DiagnosticCodes.DuplicateVersion, unit.Id, null,
+                    "新单元版本与已应用最高版本相同：" + unit.CurVersion + "，请改用新的小时版本"));
+            }
+
+            foreach (var unit in unapplied)
+            {
+                if (string.IsNullOrEmpty(unit.PreVersion)
+                    || string.Compare(unit.CurVersion, max.CurVersion, StringComparison.OrdinalIgnoreCase) <= 0)
+                {
+                    continue;
+                }
+
+                if (!string.Equals(unit.PreVersion, max.CurVersion, StringComparison.OrdinalIgnoreCase))
+                {
+                    diagnostics.Add(Error(DiagnosticCodes.VersionChainMismatch, unit.Id, null,
+                        "preVersion 与已应用最高版本不一致：声明=" + unit.PreVersion + "，实际=" + max.CurVersion));
+                }
             }
 
             return diagnostics;
@@ -110,13 +131,13 @@ namespace DbChronicle.Compilation.Checks
                 }
 
                 DateTime releaseDate;
-                if (!TryParseRelease(unit.Release, out releaseDate))
+                if (!TryParseVersion(unit.CurVersion, out releaseDate))
                 {
                     continue;
                 }
 
                 DateTime idDate;
-                if (!TryParseIdDate(unit.Id, out idDate) || idDate <= releaseDate)
+                if (!TryParseIdVersion(unit.Id, out idDate) || idDate <= releaseDate)
                 {
                     continue;
                 }
@@ -125,14 +146,14 @@ namespace DbChronicle.Compilation.Checks
                 if (patch || config.Options.AllowLateSubmission)
                 {
                     diagnostics.Add(Warning(DiagnosticCodes.LateSubmissionPatch, unit.Id,
-                        "迟交（补丁）：id 日期 " + idDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture)
-                        + " 晚于 release " + unit.Release + "，请确认已通过 depends 指向同 release 单元"));
+                        "迟交（补丁）：id 日期 " + idDate.ToString("yyyyMMddHH", CultureInfo.InvariantCulture)
+                        + " 晚于 curVersion " + unit.CurVersion + "，请确认已通过 depends 指向同版本单元"));
                 }
                 else
                 {
                     diagnostics.Add(Error(DiagnosticCodes.LateSubmission, unit.Id, null,
-                        "迟交：id 日期 " + idDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture)
-                        + " 晚于 release " + unit.Release + "；请改用新 release，或声明 lateSubmission=\"true\" / 文件名带 _fix_ / _patch_"));
+                        "迟交：id 日期 " + idDate.ToString("yyyyMMddHH", CultureInfo.InvariantCulture)
+                        + " 晚于 curVersion " + unit.CurVersion + "；请改用新 curVersion，或声明 lateSubmission=\"true\" / 文件名带 _fix_ / _patch_"));
                 }
             }
         }
@@ -144,7 +165,7 @@ namespace DbChronicle.Compilation.Checks
             foreach (var manifest in store.LoadAll())
             {
                 var inChain = units
-                    .Where(x => string.Equals(x.Release, manifest.Name, StringComparison.OrdinalIgnoreCase))
+                    .Where(x => string.Equals(x.CurVersion, manifest.Name, StringComparison.OrdinalIgnoreCase))
                     .ToList();
                 var byId = new Dictionary<string, ChangeUnit>(StringComparer.OrdinalIgnoreCase);
                 foreach (var unit in inChain)
@@ -182,22 +203,72 @@ namespace DbChronicle.Compilation.Checks
             }
         }
 
-        private static bool TryParseRelease(string release, out DateTime value)
+        private static void CheckVersionChain(IReadOnlyList<ChangeUnit> units, List<CompileDiagnostic> diagnostics)
         {
-            return DateTime.TryParseExact(release ?? "", "yyyyMMdd", CultureInfo.InvariantCulture,
+            var ordered = units
+                .OrderBy(x => x.CurVersion ?? "", StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.Id ?? "", StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var previousVersion = "0000000000";
+            var seenVersions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var unit in ordered)
+            {
+                if (!string.IsNullOrEmpty(unit.CurVersion) && !seenVersions.Add(unit.CurVersion))
+                {
+                    diagnostics.Add(Error(DiagnosticCodes.DuplicateVersion, unit.Id, null,
+                        "同一小时版本重复：" + unit.CurVersion + "，请修改文件名 / id / curVersion 使用新的小时版本"));
+                }
+
+                if (unit.IsBaseline)
+                {
+                    previousVersion = unit.CurVersion;
+                    continue;
+                }
+
+                if (!string.IsNullOrEmpty(unit.PreVersion)
+                    && !string.Equals(unit.PreVersion, previousVersion, StringComparison.OrdinalIgnoreCase))
+                {
+                    diagnostics.Add(Error(DiagnosticCodes.VersionChainMismatch, unit.Id, null,
+                        "preVersion 与变更链上前序版本不一致：声明=" + unit.PreVersion
+                        + "，实际=" + (string.IsNullOrEmpty(previousVersion) ? "<无>" : previousVersion)));
+                }
+
+                if (string.IsNullOrEmpty(previousVersion)
+                    || string.Compare(unit.CurVersion, previousVersion, StringComparison.OrdinalIgnoreCase) > 0)
+                {
+                    previousVersion = unit.CurVersion;
+                }
+            }
+        }
+
+        private static bool TryParseVersion(string version, out DateTime value)
+        {
+            var text = (version ?? "").Trim();
+            return DateTime.TryParseExact(text, "yyyyMMddHH", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out value);
         }
 
-        private static bool TryParseIdDate(string id, out DateTime value)
+        private static bool TryParseIdVersion(string id, out DateTime value)
         {
             value = default(DateTime);
-            if (string.IsNullOrEmpty(id) || id.Length < 8)
+            if (string.IsNullOrEmpty(id))
             {
                 return false;
             }
 
-            return DateTime.TryParseExact(id.Substring(0, 8), "yyyyMMdd", CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out value);
+            var text = "";
+            if (id.Length >= 10 && id.Substring(0, 10).All(char.IsDigit))
+            {
+                text = id.Substring(0, 10);
+            }
+            else if (id.Length >= 11 && id[8] == '_')
+            {
+                text = id.Substring(0, 8) + id.Substring(9, 2);
+            }
+
+            return !string.IsNullOrEmpty(text)
+                && DateTime.TryParseExact(text, "yyyyMMddHH", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out value);
         }
 
         private static bool IsPatchFile(ChangeUnit unit)

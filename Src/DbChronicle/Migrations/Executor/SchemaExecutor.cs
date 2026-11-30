@@ -285,7 +285,7 @@ namespace DbChronicle.Migrations.Executor
                         continue;
                     }
 
-                    var release = unit.Release ?? "unknown";
+                    var release = unit.CurVersion ?? "unknown";
                     var mdPath = Path.Combine(directory, release + "_dbupdate.md");
                     var snapshotPath = Path.Combine(directory, "sql", release, unit.Id + "." + _config.Database.Dialect + ".sql");
                     var mdHasEntry = File.Exists(mdPath) && File.ReadAllText(mdPath).Contains(unit.Id);
@@ -366,7 +366,7 @@ namespace DbChronicle.Migrations.Executor
                 throw new MigrationConfigurationException("未找到变更单元：" + options.MarkAppliedChangeId);
             }
 
-            store.MarkAppliedManually(unit.Id, unit.Release, unit.Checksum, _config.Database.Dialect,
+            store.MarkAppliedManually(unit.Id, unit.CurVersion, unit.Checksum, _config.Database.Dialect,
                 options.AppliedBy, unit.Description);
             result.Success = true;
             result.AppliedCount = 1;
@@ -406,7 +406,7 @@ namespace DbChronicle.Migrations.Executor
                         }
                     }
 
-                    store.Begin(unit.Id, unit.Release, unit.Checksum, _config.Database.Dialect, options.AppliedBy, unit.Description);
+                    store.Begin(unit.Id, unit.CurVersion, unit.Checksum, _config.Database.Dialect, options.AppliedBy, unit.Description);
                     store.MarkApplied(unit.Id);
                     executor.Commit();
                 }
@@ -428,7 +428,7 @@ namespace DbChronicle.Migrations.Executor
                 store.ClearStatements(unit.Id);
             }
 
-            store.Begin(unit.Id, unit.Release, unit.Checksum, _config.Database.Dialect, options.AppliedBy, unit.Description);
+            store.Begin(unit.Id, unit.CurVersion, unit.Checksum, _config.Database.Dialect, options.AppliedBy, unit.Description);
 
             var index = 0;
             var completedStatements = appliedStatements.Count;
@@ -534,7 +534,7 @@ namespace DbChronicle.Migrations.Executor
         /// </summary>
         private List<string> ExecuteByTable(IDbExecutor executor, VersionStore store, ChangeUnit unit, CompileResult compiled, ApplyOptions options, bool continueOnError)
         {
-            store.Begin(unit.Id, unit.Release, unit.Checksum, _config.Database.Dialect, options.AppliedBy, unit.Description);
+            store.Begin(unit.Id, unit.CurVersion, unit.Checksum, _config.Database.Dialect, options.AppliedBy, unit.Description);
 
             var completed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (options.Restart)

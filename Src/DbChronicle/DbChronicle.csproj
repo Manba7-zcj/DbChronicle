@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFrameworks>netstandard2.0;net6.0;net8.0;net48</TargetFrameworks>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <RootNamespace>DbChronicle</RootNamespace>
@@ -10,6 +10,10 @@
     <Version>1.0.0</Version>
     <Description>数据库版本托管与升级工具集核心库：逻辑模型 XML → 方言 SQL（编译、检查、版本编排、C# 反向扫描），不含数据库驱动</Description>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(NoNetFx)' == 'true' or '$(OS)' != 'Windows_NT'">
+    <TargetFrameworks>netstandard2.0;net6.0;net8.0</TargetFrameworks>
   </PropertyGroup>
 
   <!-- 核心库零第三方依赖：不引用任何数据库驱动，也不引用宿主框架 -->

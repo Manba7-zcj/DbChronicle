@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -22,9 +23,27 @@ namespace DbChronicle.Tests
             Write(directory, "20261124_100000_a1", "20261124", Column("c2"));
             Write(directory, "20261125_100000_m5", "20261125", Column("c3"));
 
-            var releases = Load(config).Select(x => x.Release).ToList();
+            var releases = Load(config).Select(x => x.CurVersion).ToList();
 
-            Assert.Equal(new[] { "20261124", "20261125", "20261126" }, releases);
+            Assert.Equal(new[] { "2026112410", "2026112510", "2026112610" }, releases);
+        }
+
+        [Fact]
+        public void Loader_ShouldReportNonChangeUnitXml()
+        {
+            var config = CreateConfig(out var directory);
+            Write(directory, "20261124_100000_valid01", "2026112410", Column("c1"), false, "0000000000", true);
+            File.WriteAllText(Path.Combine(directory, "legacy.xml"),
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+                + "<dbversion value=\"20261124\">\n"
+                + "  <sql value=\"update nor_dbversion set dbversion = '20261124';\"/>\n"
+                + "</dbversion>\n",
+                new UTF8Encoding(false));
+
+            var units = Load(config);
+
+            Assert.Equal(2, units.Count);
+            Assert.Contains(units.SelectMany(x => x.Diagnostics), x => x.Code == "E002");
         }
 
         [Fact]
@@ -36,7 +55,7 @@ namespace DbChronicle.Tests
 
             var applied = new List<AppliedChange>
             {
-                new AppliedChange { ChangeId = "20261126_100000_high1", Release = "20261126" }
+                new AppliedChange { ChangeId = "20261126_100000_high1", CurVersion = "2026112610" }
             };
 
             var diagnostics = ReleaseChecker.CheckOrder(Load(config), config, applied);
@@ -53,7 +72,7 @@ namespace DbChronicle.Tests
 
             var applied = new List<AppliedChange>
             {
-                new AppliedChange { ChangeId = "20261126_120000_late1", Release = "20261126" }
+                new AppliedChange { ChangeId = "20261126_120000_late1", CurVersion = "2026112612" }
             };
 
             var diagnostics = ReleaseChecker.CheckOrder(Load(config), config, applied);
@@ -71,7 +90,7 @@ namespace DbChronicle.Tests
 
             var applied = new List<AppliedChange>
             {
-                new AppliedChange { ChangeId = "20261126_100000_high2", Release = "20261126" }
+                new AppliedChange { ChangeId = "20261126_100000_high2", CurVersion = "2026112610" }
             };
 
             var diagnostics = ReleaseChecker.CheckOrder(Load(config), config, applied);
@@ -95,7 +114,7 @@ namespace DbChronicle.Tests
         public void Release_ShouldAllowPatchFile()
         {
             var config = CreateConfig(out var directory);
-            Write(directory, "20261126_100000_patch01_fix_1", "20261123", Column("c1"));
+            Write(directory, "20261126_100000_patch01", "20261123", Column("c1"), true);
 
             var diagnostics = ChainValidator.Validate(Load(config), config);
 
@@ -164,7 +183,7 @@ namespace DbChronicle.Tests
             Write(directory, "20261123_100000_unit04", "20261123", Column("c1"));
             Freeze(config, "20261123");
 
-            Write(directory, "20261123_120000_unit05", "20261123", Column("c2"));
+            Write(directory, "20261123_120000_unit05", "2026112310", Column("c2"), false, null, true);
 
             var diagnostics = ChainValidator.Validate(Load(config), config);
 
@@ -175,13 +194,15 @@ namespace DbChronicle.Tests
         public void Release_ShouldReportHole_WhenPartiallyApplied()
         {
             var config = CreateConfig(out var directory);
-            Write(directory, "20261123_100000_unit06", "20261123", Column("c1"));
-            Write(directory, "20261123_110000_unit07", "20261123", Column("c2"));
-            Freeze(config, "20261123");
+            var store = new ReleaseManifestStore(config);
+            var manifest = new ReleaseManifest { Name = "2026112310" };
+            manifest.Units.Add(new ReleaseUnit { Id = "2026112310" });
+            manifest.Units.Add(new ReleaseUnit { Id = "2026112311" });
+            store.Save(manifest);
 
             var applied = new List<AppliedChange>
             {
-                new AppliedChange { ChangeId = "20261123_100000_unit06", Release = "20261123" }
+                new AppliedChange { ChangeId = "2026112310", CurVersion = "2026112310" }
             };
 
             var diagnostics = ReleaseChecker.CheckHoles(config, applied);
@@ -222,7 +243,7 @@ namespace DbChronicle.Tests
 
             var diagnostics = CapabilityChecker.Check(new List<AppliedChange>
             {
-                new AppliedChange { ChangeId = "20261123_100000_unit10", Release = "20261123" }
+                new AppliedChange { ChangeId = "20261123_100000_unit10", CurVersion = "2026112310" }
             }, config);
 
             Assert.Contains(diagnostics, x => x.Code == "W045");
@@ -238,7 +259,7 @@ namespace DbChronicle.Tests
                 new AppliedChange
                 {
                     ChangeId = "20261123_100000_unit11",
-                    Release = "20261123",
+                    CurVersion = "2026112310",
                     CapabilityLevel = "mysql57"
                 }
             };
@@ -247,6 +268,100 @@ namespace DbChronicle.Tests
 
             config.Options.VersionDriftPolicy = "strict";
             Assert.Contains(CapabilityChecker.Check(applied, config), x => x.Code == "E120");
+        }
+
+        [Fact]
+        public void Parser_ShouldReadCurVersionAndPreVersion()
+        {
+            var config = CreateConfig(out var directory);
+            Write(directory, "20261124_100000_ver01", "2026112410", Column("c1"), false, "2026112310", true);
+
+            var unit = Load(config).Single();
+
+            Assert.Equal("2026112410", unit.CurVersion);
+            Assert.Equal("2026112310", unit.PreVersion);
+        }
+
+        [Fact]
+        public void Chain_ShouldRejectDuplicateCurVersion()
+        {
+            var config = CreateConfig(out _);
+            var units = new[]
+            {
+                new ChangeUnit { Id = "a", CurVersion = "2026113010" },
+                new ChangeUnit { Id = "b", CurVersion = "2026113010" }
+            };
+
+            var diagnostics = ReleaseChecker.Check(units, config);
+
+            Assert.Contains(diagnostics, x => x.Code == "E130");
+        }
+
+        [Fact]
+        public void Order_ShouldRejectSameVersionAsApplied()
+        {
+            var config = CreateConfig(out _);
+            var units = new[] { new ChangeUnit { Id = "newunit", CurVersion = "2026113010" } };
+            var applied = new List<AppliedChange>
+            {
+                new AppliedChange { ChangeId = "2026113010", CurVersion = "2026113010" }
+            };
+
+            var diagnostics = ReleaseChecker.CheckOrder(units, config, applied);
+
+            Assert.Contains(diagnostics, x => x.Code == "E130");
+        }
+
+        [Fact]
+        public void Parser_AndChain_ShouldAcceptBaselinePreVersion()
+        {
+            var config = CreateConfig(out var directory);
+            Write(directory, "20261120_100000_first01", "2026112010", Column("c1"), false, "0000000000", true);
+
+            var unit = Load(config).Single();
+
+            Assert.Equal("0000000000", unit.PreVersion);
+            Assert.DoesNotContain(unit.Diagnostics, x => x.Code == "E128");
+            Assert.DoesNotContain(ChainValidator.Validate(new[] { unit }, config), x => x.Code == "E129");
+        }
+
+        [Fact]
+        public void Chain_ShouldRejectMismatchedPreVersion()
+        {
+            var config = CreateConfig(out var directory);
+            Write(directory, "20261123_100000_prev01", "2026112310", Column("c1"), false, null, true);
+            Write(directory, "20261124_100000_next01", "2026112410", Column("c2"), false, "2026112210", true);
+
+            var diagnostics = ChainValidator.Validate(Load(config), config);
+
+            Assert.Contains(diagnostics, x => x.Code == "E129");
+        }
+
+        [Fact]
+        public void Chain_ShouldAcceptMatchingPreVersion()
+        {
+            var config = CreateConfig(out var directory);
+            Write(directory, "20261123_100000_prev02", "2026112310", Column("c1"), false, null, true);
+            Write(directory, "20261124_100000_next02", "2026112410", Column("c2"), false, "2026112310", true);
+
+            var diagnostics = ChainValidator.Validate(Load(config), config);
+
+            Assert.DoesNotContain(diagnostics, x => x.Code == "E129");
+        }
+
+        [Fact]
+        public void Order_ShouldRejectMismatchedPreVersionAtRuntime()
+        {
+            var config = CreateConfig(out var directory);
+            Write(directory, "20261126_100000_runtime01", "2026112610", Column("c1"), false, "2026112410", true);
+            var applied = new List<AppliedChange>
+            {
+                new AppliedChange { ChangeId = "20261125_100000_applied", CurVersion = "2026112510" }
+            };
+
+            var diagnostics = ReleaseChecker.CheckOrder(Load(config), config, applied);
+
+            Assert.Contains(diagnostics, x => x.Code == "E129");
         }
 
         private static DbChronicleConfig CreateConfig(out string directory)
@@ -265,19 +380,42 @@ namespace DbChronicle.Tests
 
         private static void Freeze(DbChronicleConfig config, string release)
         {
+            if (release.Length == 8)
+            {
+                release = Load(config)
+                    .Where(x => x.CurVersion.StartsWith(release, StringComparison.OrdinalIgnoreCase))
+                    .Select(x => x.CurVersion)
+                    .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+                    .FirstOrDefault() ?? release + "00";
+            }
             var store = new ReleaseManifestStore(config);
             store.Save(store.Freeze(release, Load(config), "tester"));
         }
 
-        private static string Write(string directory, string id, string release, string body, bool lateSubmission = false)
+        private static string Write(string directory, string id, string version, string body,
+            bool lateSubmission = false, string preVersion = null, bool useCurVersion = false)
         {
+            if (version.Length == 8 && id.Length >= 11
+                && id.Substring(0, 8).Equals(version, StringComparison.OrdinalIgnoreCase))
+            {
+                version = id.Substring(0, 8) + id.Substring(9, 2);
+            }
+            else if (version.Length == 8)
+            {
+                version += "00";
+            }
+            if (!string.IsNullOrEmpty(preVersion) && preVersion.Length == 8 && preVersion != "00000000")
+            {
+                preVersion += "00";
+            }
             var xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-                + "<changeUnit id=\"" + id + "\" author=\"tester\" release=\"" + release + "\""
+                + "<changeUnit id=\"" + id + "\" author=\"tester\" curVersion=\"" + version + "\""
+                + (string.IsNullOrEmpty(preVersion) ? "" : " preVersion=\"" + preVersion + "\"")
                 + (lateSubmission ? " lateSubmission=\"true\"" : "") + ">\n"
                 + "  <description>test</description>\n"
                 + body
                 + "\n</changeUnit>\n";
-            var path = Path.Combine(directory, id + ".xml");
+            var path = Path.Combine(directory, version + ".xml");
             File.WriteAllText(path, xml, new UTF8Encoding(false));
             return path;
         }

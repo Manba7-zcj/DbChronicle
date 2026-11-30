@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<changeUnit id="20261028_110108_b07007" author="ops-test" release="20261028">
+<changeUnit id="20261028_110108_b07007" author="ops-test" curVersion="202610281120261028>
   <description>第 7 类 注释操作：表 7.1 / 列 7.2 / 索引 7.3 / 约束 7.4（PostgreSQL 四种对象全部原生支持）</description>
 
   <table name="dcops_t07_comment" action="COMMENT" comment="新表注释"/>

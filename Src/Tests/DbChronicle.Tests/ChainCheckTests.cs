@@ -271,7 +271,7 @@ namespace DbChronicle.Tests
             TestSupport.WriteUnit(directory, "00000000_000000_baseline", Baseline);
             for (var i = 0; i < bodies.Length; i++)
             {
-                TestSupport.WriteUnit(directory, "20261127_1000" + i.ToString("00") + "_x" + i, bodies[i]);
+                TestSupport.WriteUnit(directory, "20261127_" + (10 + i).ToString("00") + "0000_x" + i, bodies[i]);
             }
 
             var config = TestSupport.CreateConfig(true);

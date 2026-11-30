@@ -59,7 +59,7 @@ namespace DbChronicle.EmbeddedDemo
                 var manifest = new StringBuilder();
                 foreach (var unit in units)
                 {
-                    manifest.AppendLine(unit.Id + "\t" + unit.Release);
+                    manifest.AppendLine(unit.Id + "\t" + unit.CurVersion);
                 }
 
                 File.WriteAllText(Path.Combine(outputDirectory, "_units.txt"), manifest.ToString(), new UTF8Encoding(false));
@@ -285,7 +285,7 @@ namespace DbChronicle.EmbeddedDemo
             var releaseFilter = args.Get("release", null);
             var current = applied
                 .Where(x => !x.HasFailure)
-                .Select(x => x.Release)
+                .Select(x => x.CurVersion)
                 .Where(x => !string.IsNullOrEmpty(x))
                 .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
                 .LastOrDefault();
@@ -294,16 +294,16 @@ namespace DbChronicle.EmbeddedDemo
                 applied.Where(x => !x.HasFailure).Select(x => x.ChangeId),
                 StringComparer.OrdinalIgnoreCase);
             var pending = units.Where(x => !appliedIds.Contains(x.Id)
-                && (releaseFilter == null || x.Release == releaseFilter)).ToList();
+                && (releaseFilter == null || x.CurVersion == releaseFilter)).ToList();
             var pendingRelease = pending
-                .Select(x => x.Release)
+                .Select(x => x.CurVersion)
                 .Where(x => !string.IsNullOrEmpty(x))
                 .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
                 .LastOrDefault();
 
             Console.WriteLine(releaseFilter == null
                 ? "数据库当前版本：" + (current ?? "无（未初始化）")
-                : "数据库当前版本（过滤 release=" + releaseFilter + "）：" + (current ?? "无（未初始化）"));
+                : "数据库当前版本（过滤 curVersion=" + releaseFilter + "）：" + (current ?? "无（未初始化）"));
 
             if (pending.Count > 0)
             {
@@ -312,9 +312,9 @@ namespace DbChronicle.EmbeddedDemo
 
             Console.WriteLine();
             Console.WriteLine("已应用：");
-            foreach (var record in applied.Where(x => releaseFilter == null || x.Release == releaseFilter))
+            foreach (var record in applied.Where(x => releaseFilter == null || x.CurVersion == releaseFilter))
             {
-                Console.WriteLine((record.HasFailure ? "[!] " : "[x] ") + record.ChangeId + "  " + record.Release
+                Console.WriteLine((record.HasFailure ? "[!] " : "[x] ") + record.ChangeId + "  " + record.CurVersion
                     + "  " + (record.HasFailure ? "failed at stmt " + record.FailureStatement : "applied " + record.AppliedAt)
                     + " by " + record.AppliedBy);
             }
@@ -323,7 +323,7 @@ namespace DbChronicle.EmbeddedDemo
             Console.WriteLine("待应用：");
             foreach (var unit in pending)
             {
-                Console.WriteLine("[ ] " + unit.Id + "  " + unit.Release + "  pending  " + (unit.Description ?? ""));
+                Console.WriteLine("[ ] " + unit.Id + "  " + unit.CurVersion + "  pending  " + (unit.Description ?? ""));
             }
 
             if (pending.Count > 0)

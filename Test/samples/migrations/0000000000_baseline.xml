@@ -3,7 +3,7 @@
   【基线文件】已冻结，禁止修改。
   后续所有结构变更请新增增量变更单元文件。
 -->
-<changeUnit id="00000000_000000_baseline" author="scanner" release="00000000">
+<changeUnit id="0000000000_baseline" author="scanner" curVersion="000000000000000000>
   <description>基线：示例用户与订单表</description>
 
   <table name="nor_user" action="CREATE" comment="用户表">

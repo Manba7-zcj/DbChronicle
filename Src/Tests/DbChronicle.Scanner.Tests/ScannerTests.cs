@@ -80,8 +80,8 @@ namespace DbChronicle.Scanner.Tests
             var result = scanner.ScanAssembly(typeof(ScannerTests).Assembly.Location);
             var xml = scanner.GenerateXml(result, "tester", "2026-10-22");
 
-            Assert.Contains("id=\"00000000_000000_baseline\"", xml);
-            Assert.Contains("release=\"00000000\"", xml);
+            Assert.Contains("id=\"0000000000_baseline\"", xml);
+            Assert.Contains("curVersion=\"0000000000\"", xml);
             Assert.Contains("<table name=\"nor_user\" action=\"CREATE\"", xml);
             Assert.Contains("name=\"Id\" action=\"ADD\" type=\"Int64\"", xml);
             Assert.Contains("primaryKey=\"true\"", xml);

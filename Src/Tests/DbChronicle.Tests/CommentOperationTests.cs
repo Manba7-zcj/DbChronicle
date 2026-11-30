@@ -137,7 +137,7 @@ namespace DbChronicle.Tests
                 + "    <column name=\"c\" action=\"ADD\" type=\"String\" length=\"8\" nullable=\"true\"/>\n"
                 + "  </table>");
             var parser = new ChangeUnitParser(TestSupport.CreateConfig(true));
-            var baseline = parser.Parse(System.IO.Path.Combine(directory, "00000000_000000_baseline.xml"));
+            var baseline = parser.Parse(System.IO.Path.Combine(directory, "0000000000_baseline.xml"));
             var model = new StructureModelBuilder().Build(new[] { baseline }, null);
             var reorder = TestSupport.ParseSingle(
                 "  <table name=\"t\" action=\"ALTER\">\n"

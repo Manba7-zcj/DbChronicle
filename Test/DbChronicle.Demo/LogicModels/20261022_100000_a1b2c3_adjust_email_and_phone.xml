@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<changeUnit id="20261022_100000_a1b2c3" author="demo" release="20261022">
+<changeUnit id="20261022_100000_a1b2c3" author="demo" curVersion="202610221020261022>
   <description>调整邮箱长度并加手机号</description>
 
   <table name="useraccess" action="ALTER">

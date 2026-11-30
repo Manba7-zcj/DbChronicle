@@ -123,7 +123,7 @@ namespace DbChronicle.Migrations.State
                 SealedBy = string.IsNullOrEmpty(sealedBy) ? Environment.UserName : sealedBy
             };
 
-            foreach (var unit in units.Where(x => string.Equals(x.Release, release, StringComparison.OrdinalIgnoreCase))
+            foreach (var unit in units.Where(x => string.Equals(x.CurVersion, release, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(x => x.Id, StringComparer.OrdinalIgnoreCase))
             {
                 manifest.Units.Add(new ReleaseUnit { Id = unit.Id, Checksum = unit.Checksum ?? "" });

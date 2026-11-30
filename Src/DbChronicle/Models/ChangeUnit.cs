@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 using DbChronicle.Models.Operations;
@@ -8,7 +9,8 @@ namespace DbChronicle.Models
     {
         public string Id { get; set; } = "";
         public string Author { get; set; } = "";
-        public string Release { get; set; } = "";
+        public string CurVersion { get; set; } = "";
+        public string PreVersion { get; set; } = "";
         public string Description { get; set; } = "";
         public string SourcePath { get; set; }
         public string Checksum { get; set; }
@@ -19,7 +21,7 @@ namespace DbChronicle.Models
 
         public bool IsBaseline
         {
-            get { return Id == "00000000_000000_baseline" || Release == "00000000"; }
+            get { return CurVersion == "0000000000" || (Id ?? "").EndsWith("_baseline", StringComparison.OrdinalIgnoreCase); }
         }
 
         public override string ToString()

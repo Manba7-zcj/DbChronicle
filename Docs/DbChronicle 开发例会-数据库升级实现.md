@@ -90,7 +90,7 @@ migrations/*.xml
                     ┌───────────▼──────┐  ┌────────▼─────────────────┐
                     │  DbChronicle     │  │  DbChronicle.Cli         │
                     │  核心库（内核）   │◄─┤  命令宿主 + 插件加载      │
-                    │  netstandard2.0  │  │  net48 / net6.0 / net8.0 │
+                    │  multi-TFM(4)    │  │  net48 / net6.0 / net8.0 │
                     │  零第三方依赖     │  └────────┬─────────────────┘
                     └───────────┬──────┘           │ 按需加载
                                 │                  │
@@ -115,8 +115,8 @@ migrations/*.xml
 
 | 交付物 | 形态 | 目标框架 | 依赖 | 职责 |
 | --- | --- | --- | --- | --- |
-| `DbChronicle` | 核心库（NuGet） | netstandard2.0 | **零第三方依赖** | 解析、编译、检查、版本编排、回滚规划、反向扫描、代码生成、管道协议 |
-| `DbChronicle.Cli` | 命令行工具 | net48 / net6.0 / net8.0 | 只依赖核心库 | 12 个内建命令 + 插件宿主 |
+| `DbChronicle` | 核心库（NuGet） | netstandard2.0 / net6.0 / net8.0 / net48 | **零第三方依赖** | 解析、编译、检查、版本编排、回滚规划、反向扫描、代码生成、管道协议 |
+| `DbChronicle.Cli` | 命令行工具 | net48 / net6.0 / net8.0（非 Windows 自动跳过 net48） | 只依赖核心库 | 12 个内建命令 + 插件宿主 |
 | `DbChronicle.Executor.AdoNet` | 插件库 | net8.0 | MySqlConnector / Npgsql / Microsoft.Data.SqlClient / Microsoft.Data.Sqlite | 4 类数据库执行器 + 库级锁 |
 | `DbChronicle.Executor.EfCore` | 插件库 | net8.0 | EF Core 6 | 复用宿主 `DbContext` 的执行器（应用内嵌） |
 | `DbChronicle.Scanner.Source` | 插件库 | net8.0 | Roslyn 4.13 | C# 源码 → 基线 XML（免编译） |
@@ -219,7 +219,7 @@ var result = db.DbUpgrade(new DbUpgradeOptions { DryRun = false, AppliedBy = "my
 | `check` | 否 | 语义检查；`--strict-warnings` 把 W 升级为失败（CI 门禁） |
 | `upgrade`（别名 `apply`） | 是 | 执行升级：`--dry-run` / `--restart` / `--continue-on-error` / `--check-drift` / `--backfill-logs` / `--mark-applied <id>` |
 | `status` | 否 | 读状态文件：当前版本、已应用、待应用（`--release` 过滤） |
-| `release` | 否 | `--freeze <yyyyMMdd>` 生成不可变封版清单（`releases/<release>.release.xml`）；check/apply 据此检查 E121/E122/E123 |
+| `release` | 否 | `--freeze <yyyyMMddHH>` 生成不可变封版清单（`releases/<release>.release.xml`）；check/apply 据此检查 E121/E122/E123 |
 | `verify` / `verify-checksum` | 否 | 校验已应用文件的 checksum（文件被改/丢失） |
 | `scan` | 视 `--from` | `assembly`（反射，离线）/ `source`（插件扫描）/ `database`（连库只读） |
 | `scan-db` | 是 | `scan --from database` 的别名 |
@@ -536,8 +536,8 @@ SqlDialectBase（公共实现 + 默认行为：方言只覆盖差异，不支持
 
 | 解析/校验项 | 处理 |
 | --- | --- |
-| `id` | `yyyyMMdd_HHmmss[_后缀]`；与文件名前缀一致（`check` 校验） |
-| `release` | `yyyyMMdd`；`check` 校验格式、未来日期、与 id 日期一致；同 release 跨天提交给警告 |
+| `id` | 仅作文档记录，可为空，不参与校验 |
+| `curVersion` | `yyyyMMddHH`；`check` 校验格式、合法时间、不得超前；同一小时只允许一个单元 |
 | `author` / `description` | 原样进入审计日志 |
 | 操作节点 | `table` / `column` / `primaryKey` / `index` / `foreignKey` / `uniqueConstraint` / `checkConstraint` / `defaultConstraint` / `view` / `sequence` / `seed` / `update` / `delete` / `clean` / `backfill` / `dataMigration` / `rawSql` 等 24 个操作类 |
 | checksum | `SHA-256(文件原始字节)`，不做换行/BOM 规范化 |
@@ -635,7 +635,7 @@ CompileResult
 输入（逻辑模型，一份文件）：
 
 ```xml
-<changeUnit id="20261022_100000_a1b2c3" author="zhangsan" release="20261022">
+<changeUnit id="20261022_100000_a1b2c3" author="zhangsan" curVersion="20261022">
   <description>用户表增加手机号与启用标记</description>
   <table name="nor_user" action="ALTER">
     <column name="phone" action="ADD" type="String" length="20" nullable="true" comment="手机号"/>

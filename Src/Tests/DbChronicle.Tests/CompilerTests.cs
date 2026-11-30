@@ -105,7 +105,7 @@ namespace DbChronicle.Tests
 
             var config = TestSupport.CreateConfig(true);
             var parser = new ChangeUnitParser(config);
-            var baseline = parser.Parse(Path.Combine(directory, "00000000_000000_baseline.xml"));
+            var baseline = parser.Parse(Path.Combine(directory, "0000000000_baseline.xml"));
             var unit = parser.Parse(path);
             var units = new[] { baseline, unit };
 

@@ -36,7 +36,7 @@ namespace DbChronicle.Cli.Tests
                 Assert.Equal(PipeRecordType.Version, records[0].Type);
                 Assert.Equal(PipeRecordType.UnitBegin, records[1].Type);
                 Assert.Equal("20261023_100000_a1b2c3", records[1].UnitId);
-                Assert.Equal("20261023", records[1].Release);
+                Assert.Equal("2026102310", records[1].Release);
                 Assert.Equal(PipeRecordType.UnitEnd, records[records.Count - 2].Type);
                 Assert.Equal(PipeRecordType.StreamEnd, records[records.Count - 1].Type);
 
@@ -57,9 +57,9 @@ namespace DbChronicle.Cli.Tests
         public void Pipe_ShouldEmitDiagnostic_ForInvalidUnit()
         {
             var directory = CommandsTests.CreateProject();
-            File.WriteAllText(Path.Combine(directory, "migrations", "20261023_110000_b2c3d4_bad.xml"),
+            File.WriteAllText(Path.Combine(directory, "migrations", "2026102311.xml"),
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-                + "<changeUnit id=\"20261023_110000_b2c3d4\" author=\"tester\" release=\"20261023\">\n"
+                + "<changeUnit id=\"20261023_110000_b2c3d4\" author=\"tester\" curVersion=\"2026102311\">\n"
                 + "  <description>bad</description>\n"
                 + "  <table name=\"t\" action=\"ALTER\">\n"
                 + "    <column name=\"c\" action=\"ADD\" type=\"String\" nullable=\"true\"/>\n"
@@ -92,9 +92,9 @@ namespace DbChronicle.Cli.Tests
         public void Pipe_ShouldNotLeakDiagnosticsIntoStream()
         {
             var directory = CommandsTests.CreateProject();
-            File.WriteAllText(Path.Combine(directory, "migrations", "20261024_100000_c3d4e5_warn.xml"),
+            File.WriteAllText(Path.Combine(directory, "migrations", "2026102410.xml"),
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-                + "<changeUnit id=\"20261024_100000_c3d4e5\" author=\"tester\" release=\"20261024\">\n"
+                + "<changeUnit id=\"20261024_100000_c3d4e5\" author=\"tester\" curVersion=\"2026102410\">\n"
                 + "  <description>warn</description>\n"
                 + "  <table name=\"t\" action=\"ALTER\">\n"
                 + "    <column name=\"missing\" action=\"MODIFY\" type=\"String\" length=\"10\" nullable=\"true\"/>\n"
