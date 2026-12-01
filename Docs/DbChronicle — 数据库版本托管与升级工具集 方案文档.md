@@ -1316,6 +1316,24 @@ INSERT INTO nor_sys_log (msg) VALUES ('migrated by 1.2.0');
 | 回滚       | 视为不可逆操作，`rollback` 时标记为 blocker，需人工处理                                                          |
 | 空内容     | 解析失败（**E051**）                                                                                             |
 
+**自增起点：`<autoIncrementSeed>`**
+
+老脚本常在 `CREATE TABLE ... AUTO_INCREMENT=N` 里指定自增起点，这个值会影响后续插入的 ID。逻辑模型用 `<changeUnit>` 下的独立节点表达，排在建表与列操作之后执行：
+
+```xml
+<autoIncrementSeed table="track_layout" column="id" seed="10"/>
+```
+
+| 项       | 规则                                                                 |
+| -------- | -------------------------------------------------------------------- |
+| table    | 必填，目标表名                                                       |
+| column   | 自增列名；PostgreSQL 必填，MySQL / MariaDB / SQL Server 可省略        |
+| seed     | 必填，大于等于 0 的整数                                              |
+| MySQL / MariaDB | `ALTER TABLE ... AUTO_INCREMENT = N`                          |
+| PostgreSQL | `ALTER TABLE ... ALTER COLUMN ... RESTART WITH N`                  |
+| SQL Server | `DBCC CHECKIDENT ('表名', RESEED, N)`                              |
+| SQLite   | 引擎无标准 DDL 能力，**静默跳过**（按项目决定登记为例外，见 4.7.4） |
+
 **为什么 `rawSql` 不需要 `dialect` 属性：**
 
 1. **方言在启动配置里已经确定**：`DbChronicleConfig` 的 `database.dialect`（+ `version`）就是唯一目标方言，编译期不存在"多方言待选"的情形；
@@ -1664,6 +1682,7 @@ INSERT INTO nor_sys_log (msg) VALUES ('migrated by 1.2.0');
 | 对象 / 能力     | MySQL     | MariaDB   | PostgreSQL                                | SQL Server             | SQLite              |
 | --------------- | --------- | --------- | ----------------------------------------- | ---------------------- | ------------------- |
 | 序列            | ✗         | ✗         | ✓                                         | ✓                      | ✗                   |
+| 自增起点        | ✓ `AUTO_INCREMENT=N` | ✓ | ✓ `RESTART WITH`                | ✓ `DBCC CHECKIDENT`    | ✗（静默跳过）      |
 | 存储过程 / 函数 | ✓         | ✓         | ✓                                         | ✓                      | ✗                   |
 | 触发器          | ✓         | ✓         | ✓                                         | ✓                      | ✓（受限）           |
 | 表注释          | ✓         | ✓         | ✓                                         | ✓（扩展属性）          | ✗                   |
@@ -2402,6 +2421,15 @@ if (dialect is SqliteDialect && col.AutoIncrement)
             "SQLite 自增列必须同时满足：类型为 Int64 且 primaryKey=true");
 }
 ```
+
+**自增起点（`<autoIncrementSeed>`）：** 用于保留老脚本 `AUTO_INCREMENT=N` 的初始 ID，生成的都是建表之后的独立语句：
+
+| 数据库          | 语句                                                              | 备注                                          |
+| --------------- | ----------------------------------------------------------------- | --------------------------------------------- |
+| MySQL / MariaDB | `ALTER TABLE ... AUTO_INCREMENT = N`                              | `N <= 当前最大 id + 1` 时无效果                |
+| PostgreSQL      | `ALTER TABLE ... ALTER COLUMN ... RESTART WITH N`                 | 需要 `column` 属性；`START WITH` 不会改当前值  |
+| SQL Server      | `DBCC CHECKIDENT ('表名', RESEED, N)`                             | 空表下一次用 N；非空表下一次用 N + 增量        |
+| SQLite          | 无输出                                                            | 引擎无标准 DDL 能力，按项目决定静默跳过        |
 
 #### 5.4.5 ON UPDATE
 

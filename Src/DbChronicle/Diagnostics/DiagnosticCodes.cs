@@ -53,6 +53,9 @@ namespace DbChronicle.Diagnostics
         public const string PrecisionLoss = "E057";
         public const string CharsetNarrowed = "E058";
         public const string DefaultValueTypeMismatch = "E060";
+        public const string AutoIncrementSeedInvalid = "E061";
+        public const string AutoIncrementSeedColumnRequired = "E062";
+        public const string AutoIncrementSeedUnsupported = "E063";
         public const string ChainTableMissing = "E111";
         public const string ChainColumnMissing = "E112";
         public const string ChainColumnAlreadyExists = "E113";

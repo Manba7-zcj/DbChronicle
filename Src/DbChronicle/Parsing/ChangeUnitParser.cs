@@ -103,6 +103,11 @@ namespace DbChronicle.Parsing
                 ParseSequence(unit, element);
             }
 
+            foreach (var element in root.Elements("autoIncrementSeed"))
+            {
+                ParseAutoIncrementSeed(unit, element);
+            }
+
             // 触发器 / 存储过程 / 函数：语法差异是结构性的，按方言写 SQL 原样透传
             foreach (var name in new[] { "trigger", "procedure", "function" })
             {
@@ -146,6 +151,34 @@ namespace DbChronicle.Parsing
         /// 视图：有 &lt;select&gt; 时走结构化生成（各方言自动适配 CREATE / CREATE OR REPLACE / CREATE OR ALTER）；
         /// 只有 &lt;sql dialect="..."&gt; 时保持原样透传（兼容旧写法）。
         /// </summary>
+        private void ParseAutoIncrementSeed(ChangeUnit unit, XElement element)
+        {
+            var table = Attr(element, "table");
+            if (string.IsNullOrEmpty(table))
+            {
+                AddError(unit, DiagnosticCodes.AutoIncrementSeedInvalid, null, null, "<autoIncrementSeed> 缺少 table 属性");
+                return;
+            }
+
+            var seedText = Attr(element, "seed");
+            long seed;
+            if (string.IsNullOrEmpty(seedText)
+                || !long.TryParse(seedText, NumberStyles.Integer, CultureInfo.InvariantCulture, out seed)
+                || seed < 0)
+            {
+                AddError(unit, DiagnosticCodes.AutoIncrementSeedInvalid, table, null,
+                    "<autoIncrementSeed> 的 seed 必须是大于等于 0 的整数");
+                return;
+            }
+
+            unit.Operations.Add(new AutoIncrementSeedOperation
+            {
+                Table = table,
+                Column = Attr(element, "column"),
+                Seed = seed
+            });
+        }
+
         private void ParseView(ChangeUnit unit, XElement element)
         {
             var name = Attr(element, "name");

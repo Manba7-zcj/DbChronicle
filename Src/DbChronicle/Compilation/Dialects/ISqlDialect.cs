@@ -83,6 +83,8 @@ namespace DbChronicle.Compilation.Dialects
         /// <summary>表选项（第 1 类 1.5–1.7）：ENGINE / CHARSET / COLLATE / TABLESPACE。</summary>
         string TableOption(TableOptionOperation operation);
 
+        string AutoIncrementSeed(AutoIncrementSeedOperation operation);
+
         string RawSql(RawSqlOperation operation);
 
         string Update(UpdateOperation operation);

@@ -29,6 +29,11 @@ namespace DbChronicle.Compilation.Dialects
             return (value ?? "").Replace("'", "''");
         }
 
+        public override string AutoIncrementSeed(AutoIncrementSeedOperation operation)
+        {
+            return "";
+        }
+
         public override string CreateTable(CreateTableOperation operation)
         {
             List<string> list = new List<string>();

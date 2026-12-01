@@ -1,8 +1,10 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using System;
 
 using DbChronicle.Common.Enums;
+using DbChronicle.Diagnostics;
 using DbChronicle.Models.Operations;
 using DbChronicle.Models;
 
@@ -132,6 +134,22 @@ namespace DbChronicle.Compilation.Dialects
             }
             stringBuilder.Append(';');
             return stringBuilder.ToString();
+        }
+
+        public override string AutoIncrementSeed(AutoIncrementSeedOperation operation)
+        {
+            if (!operation.Seed.HasValue)
+            {
+                return "";
+            }
+            if (string.IsNullOrEmpty(operation.Column))
+            {
+                Error(DiagnosticCodes.AutoIncrementSeedColumnRequired, operation.Table, null,
+                    "PostgreSQL 设置自增起点需要 column 属性");
+                return "";
+            }
+            return "ALTER TABLE " + Quote(operation.Table) + " ALTER COLUMN " + Quote(operation.Column)
+                + " RESTART WITH " + operation.Seed.Value.ToString(CultureInfo.InvariantCulture) + ";";
         }
 
         public override string TableOption(TableOptionOperation operation)

@@ -471,6 +471,10 @@ namespace DbChronicle.Compilation.Compiler
             {
                 return 34;
             }
+            if (operation is AutoIncrementSeedOperation)
+            {
+                return 35;
+            }
             if (operation is TableOptionOperation)
             {
                 return 35;
@@ -677,6 +681,10 @@ namespace DbChronicle.Compilation.Compiler
             if (operation is SequenceOperation sequenceOperation)
             {
                 return _dialect.Sequence(sequenceOperation);
+            }
+            if (operation is AutoIncrementSeedOperation autoIncrementSeedOperation)
+            {
+                return _dialect.AutoIncrementSeed(autoIncrementSeedOperation);
             }
             if (operation is TableOptionOperation tableOptionOperation)
             {

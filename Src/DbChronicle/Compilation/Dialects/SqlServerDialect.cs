@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System;
@@ -122,6 +123,16 @@ namespace DbChronicle.Compilation.Dialects
             }
             stringBuilder.Append(';');
             return stringBuilder.ToString();
+        }
+
+        public override string AutoIncrementSeed(AutoIncrementSeedOperation operation)
+        {
+            if (!operation.Seed.HasValue)
+            {
+                return "";
+            }
+            return "DBCC CHECKIDENT ('" + EscapeString(operation.Table) + "', RESEED, "
+                + operation.Seed.Value.ToString(CultureInfo.InvariantCulture) + ");";
         }
 
         public override string CommentConstraint(ConstraintCommentOperation operation)

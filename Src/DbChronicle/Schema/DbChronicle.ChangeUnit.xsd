@@ -1372,6 +1372,27 @@
     </xs:attribute>
   </xs:complexType>
 
+  <xs:complexType name="AutoIncrementSeedType">
+    <xs:annotation>
+      <xs:documentation>自增列起点：MySQL / MariaDB 生成 ALTER TABLE ... AUTO_INCREMENT=N；PostgreSQL 生成 ALTER TABLE ... ALTER COLUMN ... RESTART WITH N（column 必填）；SQL Server 生成 DBCC CHECKIDENT(..., RESEED, N)；SQLite 不支持，静默跳过。</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="table" type="NonEmptyString" use="required">
+      <xs:annotation>
+        <xs:documentation>表名（必填）。</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="column" type="NonEmptyString">
+      <xs:annotation>
+        <xs:documentation>自增列名；PostgreSQL 必填，MySQL / SQL Server 可省略。</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="seed" type="xs:long" use="required">
+      <xs:annotation>
+        <xs:documentation>起始值，必须大于等于 0。</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+
   <xs:complexType name="ScriptType" mixed="true">
     <xs:annotation>
       <xs:documentation>触发器 / 存储过程 / 函数：语法差异是结构性的，按方言写 &lt;sql dialect="..."&gt; 原样透传（也支持直接在节点内写文本 / CDATA）。</xs:documentation>
@@ -1412,6 +1433,7 @@
         <xs:element name="rawSql" type="RawSqlType" />
         <xs:element name="view" type="ViewType" />
         <xs:element name="sequence" type="SequenceType" />
+        <xs:element name="autoIncrementSeed" type="AutoIncrementSeedType" />
         <xs:element name="trigger" type="ScriptType" />
         <xs:element name="procedure" type="ScriptType" />
         <xs:element name="function" type="ScriptType" />

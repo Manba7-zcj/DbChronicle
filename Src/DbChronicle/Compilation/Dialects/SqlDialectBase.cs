@@ -5,6 +5,7 @@ using System.Text;
 using System;
 
 using DbChronicle.Common.Enums;
+using DbChronicle.Diagnostics;
 using DbChronicle.Models.Operations;
 
 namespace DbChronicle.Compilation.Dialects
@@ -70,6 +71,13 @@ namespace DbChronicle.Compilation.Dialects
         {
             Error("E047", operation.Table, null,
                 Name + " 不支持调整表选项（ENGINE / CHARSET / COLLATE / TABLESPACE），请改用 <rawSql>");
+            return "";
+        }
+
+        public virtual string AutoIncrementSeed(AutoIncrementSeedOperation operation)
+        {
+            Error(DiagnosticCodes.AutoIncrementSeedUnsupported, operation.Table, null,
+                Name + " 不支持设置自增起点，请改用 <rawSql>");
             return "";
         }
 

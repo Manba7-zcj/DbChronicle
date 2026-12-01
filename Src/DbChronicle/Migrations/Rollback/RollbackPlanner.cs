@@ -274,6 +274,12 @@ namespace DbChronicle.Migrations.Rollback
                 };
             }
 
+            if (operation is AutoIncrementSeedOperation)
+            {
+                step.Blockers.Add("自增起点调整无法自动回滚");
+                return new SchemaOperation[0];
+            }
+
             if (operation is DataMigrationOperation || operation is SeedOperation || operation is RawSqlOperation
                 || operation is UpdateOperation || operation is DeleteOperation
                 || operation is CleanOperation || operation is BackfillOperation)

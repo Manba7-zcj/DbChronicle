@@ -8,3 +8,4 @@ output/
 *.user
 packages.txt
 .codegraph*
+.tmp*

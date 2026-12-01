@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using System;
 
@@ -70,6 +71,16 @@ namespace DbChronicle.Compilation.Dialects
         public override string CommentTable(CommentTableOperation operation)
         {
             return "ALTER TABLE " + Quote(operation.Table) + " COMMENT='" + EscapeString(operation.Comment) + "';";
+        }
+
+        public override string AutoIncrementSeed(AutoIncrementSeedOperation operation)
+        {
+            if (!operation.Seed.HasValue)
+            {
+                return "";
+            }
+            return "ALTER TABLE " + Quote(operation.Table) + " AUTO_INCREMENT = "
+                + operation.Seed.Value.ToString(CultureInfo.InvariantCulture) + ";";
         }
 
         public override string TableOption(TableOptionOperation operation)
