@@ -8,6 +8,7 @@ using DbChronicle.Compilation.Checks;
 using DbChronicle.Compilation.Compiler;
 using DbChronicle.Compilation.Dialects;
 using DbChronicle.Configuration;
+using DbChronicle.Diagnostics;
 using DbChronicle.Execution;
 using DbChronicle.Migrations.State;
 using DbChronicle.Models;
@@ -63,7 +64,8 @@ namespace DbChronicle.Migrations.Executor
             if (chainErrors.Count > 0)
             {
                 throw new ChainValidationException(
-                    "变更链校验未通过（" + chainErrors.Count + " 个错误，已拒绝执行）", chainDiagnostics, 1);
+                    "变更链校验未通过（已拒绝执行）：" + DiagnosticSummary.Describe(chainDiagnostics),
+                    chainDiagnostics, DbChronicle.Diagnostics.ExitCodes.ChainInvalid);
             }
 
             result.Diagnostics.AddRange(chainDiagnostics);
@@ -121,7 +123,7 @@ namespace DbChronicle.Migrations.Executor
                     {
                         throw new ChainValidationException(
                             "运行期校验未通过（能力级别漂移 / 版本空洞 / 升级顺序倒挂，已拒绝执行）",
-                            runtimeDiagnostics, 1);
+                            runtimeDiagnostics, DbChronicle.Diagnostics.ExitCodes.ChainInvalid);
                     }
 
                     result.Diagnostics.AddRange(runtimeDiagnostics);
@@ -173,7 +175,9 @@ namespace DbChronicle.Migrations.Executor
 
                         if (compiled.HasErrors)
                         {
-                            throw new CompilationException("变更单元编译失败：" + unit.Id, compiled.Diagnostics);
+                            throw new CompilationException(
+                                "变更单元编译失败：" + unit.Id + "；" + DiagnosticSummary.Describe(compiled.Diagnostics),
+                                compiled.Diagnostics);
                         }
 
                         options.WriteLog("  SQL：" + PreviewSql(compiled, dialect));
@@ -229,7 +233,7 @@ namespace DbChronicle.Migrations.Executor
         public DriftReport CheckDrift(IReadOnlyList<ChangeUnit> units, string connectionString)
         {
             var ordered = ChangeUnitLoader.Sort(units);
-            var model = new StructureModelBuilder().Build(ordered, null);
+            var model = new StructureModelBuilder(_config.Database.Dialect, _config.Database.Version).Build(ordered, null);
 
             using (var executor = _executorFactory.Create(connectionString))
             {

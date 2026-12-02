@@ -116,7 +116,7 @@ namespace DbChronicle.Cli
                 { "init", new[] { "dialect", "db-version", "version" } },
                 { "new", new[] { "description", "desc", "curVersion", "preVersion", "author" } },
                 { "compile", new[] { "output-dir", "out", "split", "all-dialects", "change-id", "pending", "emit", "pipe", "since" } },
-                { "check", new[] { "strict-warnings" } },
+                { "check", new[] { "strict-warnings", "since" } },
                 { "upgrade", new[] { "dry-run", "mark-applied", "restart", "continue-on-error", "check-drift", "backfill-logs" } },
                 { "apply", new[] { "dry-run", "mark-applied", "restart", "continue-on-error", "check-drift", "backfill-logs" } },
                 { "status", new[] { "release" } },

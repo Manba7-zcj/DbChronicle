@@ -1016,9 +1016,9 @@ namespace DbChronicle.Parsing
         }
 
         /// <summary>
-        /// 读取 &lt;rawSql&gt; 的内容。**推荐写法是把 SQL 直接写在节点里**（支持 CDATA）：
-        /// 不做任何分析、也不区分方言——方言由启动配置决定，纯 SQL 不需要按方言分化。
-        /// 兼容旧写法 &lt;rawSql&gt;&lt;sql dialect="x"&gt;…&lt;/sql&gt;&lt;/rawSql&gt;（方言字典保留，但不再推荐）。
+        /// 读取 &lt;rawSql&gt; 的内容。通用 SQL 直接写在节点里（存 any，所有方言原样执行，支持 CDATA）；
+        /// 方言特有 DDL（如 MySQL 的 ENGINE / CHARSET / ROW_FORMAT）用 &lt;sql dialect="x"&gt; 声明，
+        /// 编译时缺失当前方言的输出 W032 警告并跳过，不阻断其他方言。
         /// </summary>
         private void ReadRawSql(ChangeUnit unit, XElement element, RawSqlOperation operation)
         {

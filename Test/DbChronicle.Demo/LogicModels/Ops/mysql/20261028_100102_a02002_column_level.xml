@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<changeUnit id="20261028_100102_a02002" author="ops-test" curVersion="202610281020261028>
+<changeUnit id="20261028_100102_a02002" author="ops-test" curVersion="2026102810">
   <description>第 2 类 列级操作：ADD 2.1 / DROP 2.2 / RENAME 2.3 / REORDER 2.4 / MODIFY 2.5-2.17 / COMMENT 2.12</description>
 
   <table name="dcops_t02_cols" action="ALTER">

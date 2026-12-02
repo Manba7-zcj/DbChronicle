@@ -29,7 +29,7 @@ namespace DbChronicle.Tests
         }
 
         [Fact]
-        public void Loader_ShouldReportNonChangeUnitXml()
+        public void Loader_ShouldIgnoreNonChangeUnitXml()
         {
             var config = CreateConfig(out var directory);
             Write(directory, "20261124_100000_valid01", "2026112410", Column("c1"), false, "0000000000", true);
@@ -42,8 +42,8 @@ namespace DbChronicle.Tests
 
             var units = Load(config);
 
-            Assert.Equal(2, units.Count);
-            Assert.Contains(units.SelectMany(x => x.Diagnostics), x => x.Code == "E002");
+            Assert.Single(units);
+            Assert.DoesNotContain(units.SelectMany(x => x.Diagnostics), x => x.Code == "E002");
         }
 
         [Fact]
@@ -313,16 +313,18 @@ namespace DbChronicle.Tests
         }
 
         [Fact]
-        public void Parser_AndChain_ShouldAcceptBaselinePreVersion()
+        public void Chain_ShouldRejectBaselinePreVersion_WhenUnitIsNotBaseline()
         {
             var config = CreateConfig(out var directory);
             Write(directory, "20261120_100000_first01", "2026112010", Column("c1"), false, "0000000000", true);
 
             var unit = Load(config).Single();
+            var diagnostics = ChainValidator.Validate(new[] { unit }, config);
 
             Assert.Equal("0000000000", unit.PreVersion);
             Assert.DoesNotContain(unit.Diagnostics, x => x.Code == "E128");
-            Assert.DoesNotContain(ChainValidator.Validate(new[] { unit }, config), x => x.Code == "E129");
+            Assert.DoesNotContain(diagnostics, x => x.Code == "E129");
+            Assert.Contains(diagnostics, x => x.Code == "E131");
         }
 
         [Fact]

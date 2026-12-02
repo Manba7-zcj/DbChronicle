@@ -11,22 +11,26 @@ namespace DbChronicle.Compilation.Checks
 {
     public sealed class ChangeChecker
     {
-        private readonly bool _strictReferenceCheck;
-
-        public ChangeChecker(bool strictReferenceCheck = true)
+        public ChangeChecker()
         {
-            _strictReferenceCheck = strictReferenceCheck;
         }
 
-        public IReadOnlyList<CompileDiagnostic> Check(IReadOnlyList<ChangeUnit> units)
+        public IReadOnlyList<CompileDiagnostic> Check(IReadOnlyList<ChangeUnit> units, string baseVersion = null,
+            string dialectName = null, string databaseVersion = null)
         {
             var diagnostics = new List<CompileDiagnostic>();
             var knownIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var scoped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var unit in units)
             {
                 if (!knownIds.Add(unit.Id))
                 {
                     diagnostics.Add(Error("E110", unit.Id, null, null, "变更单元 id 重复：" + unit.Id));
+                }
+
+                if (IsPending(unit, baseVersion))
+                {
+                    scoped.Add(unit.Id);
                 }
             }
 
@@ -34,29 +38,33 @@ namespace DbChronicle.Compilation.Checks
             var modified = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var renamedTargets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var model = new StructureModel();
-            var builder = new StructureModelBuilder();
+            var dialect = NormalizeDialect(dialectName);
+            var builder = new StructureModelBuilder(dialect, databaseVersion);
             var aux = new ChainAuxState();
+            var ddl = dialect == null ? null : new DialectDdlModel(dialect, databaseVersion);
 
-            CheckCrossUnitOrder(units, diagnostics);
-            CheckReleaseCrossDay(units, diagnostics);
+            CheckCrossUnitOrder(units, scoped, diagnostics);
+            CheckReleaseCrossDay(units, scoped, diagnostics);
 
             foreach (var unit in units)
             {
-                var local = CollectLocalCreations(unit);
-                CheckUnitReferences(unit, model, aux, local, diagnostics);
-                CheckStageBeforeBoundary(unit, local, diagnostics);
-                CheckDataOperations(unit, model, local, diagnostics);
-                ConsequenceChecker.Check(unit, model, diagnostics);
+                var sink = scoped.Contains(unit.Id) ? diagnostics : new List<CompileDiagnostic>();
+                var local = CollectLocalCreations(unit, dialect, databaseVersion);
+                CheckUnitReferences(unit, model, aux, local, sink);
+                CheckStageBeforeBoundary(unit, local, sink);
+                CheckDataOperations(unit, model, local, sink);
+                ConsequenceChecker.Check(unit, model, sink);
 
                 foreach (var operation in unit.Operations)
                 {
                     var column = operation as ColumnOperation;
                     if (column != null && column.Action == ColumnAction.Drop
                         && !IsWildcardTable(operation.Table)
+                        && HasTableInfo(model, local, operation.Table)
                         && !model.TryGetColumn(operation.Table, column.Name, out _)
                         && !local.Columns.Contains(ColumnKey(operation.Table, column.Name)))
                     {
-                        diagnostics.Add(Error("E106", unit.Id, operation.Table, column.Name, "DROP 不存在的列：变更链中没有该列"));
+                        sink.Add(Error("E106", unit.Id, operation.Table, column.Name, "DROP 不存在的列：变更链中没有该列"));
                     }
                 }
 
@@ -64,16 +72,16 @@ namespace DbChronicle.Compilation.Checks
                 {
                     if (!knownIds.Contains(depend))
                     {
-                        diagnostics.Add(Error("E107", unit.Id, null, null, "depends 指向不存在的变更单元：" + depend));
+                        sink.Add(Error("E107", unit.Id, null, null, "depends 指向不存在的变更单元：" + depend));
                     }
                 }
 
                 if (IsPatchFile(unit) && unit.Depends.Count == 0)
                 {
-                    diagnostics.Add(Error("E108", unit.Id, null, null, "补丁文件必须用 depends 声明依赖的原变更单元"));
+                    sink.Add(Error("E108", unit.Id, null, null, "补丁文件必须用 depends 声明依赖的原变更单元"));
                 }
 
-                CheckRenameOrder(unit, diagnostics);
+                CheckRenameOrder(unit, sink);
 
                 foreach (var operation in unit.Operations)
                 {
@@ -89,7 +97,7 @@ namespace DbChronicle.Compilation.Checks
                         string owner;
                         if (added.TryGetValue(key, out owner))
                         {
-                            diagnostics.Add(Error("E101", unit.Id, operation.Table, column.Name, "重复 ADD：该列已由 " + owner + " 添加"));
+                            sink.Add(Error("E101", unit.Id, operation.Table, column.Name, "重复 ADD：该列已由 " + owner + " 添加"));
                         }
                         else
                         {
@@ -101,7 +109,7 @@ namespace DbChronicle.Compilation.Checks
                         string owner;
                         if (modified.TryGetValue(key, out owner) && !string.Equals(owner, unit.Id, StringComparison.OrdinalIgnoreCase))
                         {
-                            diagnostics.Add(Error("E102", unit.Id, operation.Table, column.Name, "MODIFY 目标冲突：该列已被 " + owner + " 修改"));
+                            sink.Add(Error("E102", unit.Id, operation.Table, column.Name, "MODIFY 目标冲突：该列已被 " + owner + " 修改"));
                         }
                         else
                         {
@@ -113,7 +121,7 @@ namespace DbChronicle.Compilation.Checks
                         string owner;
                         if (added.TryGetValue(key, out owner) && !string.Equals(owner, unit.Id, StringComparison.OrdinalIgnoreCase))
                         {
-                            diagnostics.Add(Error("E103", unit.Id, operation.Table, column.Name, "ADD 与 DROP 顺序矛盾：该列已由 " + owner + " 添加，又被本单元删除"));
+                            sink.Add(Error("E103", unit.Id, operation.Table, column.Name, "ADD 与 DROP 顺序矛盾：该列已由 " + owner + " 添加，又被本单元删除"));
                         }
                     }
                     else if (column.Action == ColumnAction.Rename && !string.IsNullOrEmpty(column.RenamedFrom))
@@ -121,7 +129,7 @@ namespace DbChronicle.Compilation.Checks
                         string owner;
                         if (renamedTargets.TryGetValue(key, out owner) && !string.Equals(owner, unit.Id, StringComparison.OrdinalIgnoreCase))
                         {
-                            diagnostics.Add(Error("E104", unit.Id, operation.Table, column.Name, "RENAME 目标冲突：该列名已被 " + owner + " 使用"));
+                            sink.Add(Error("E104", unit.Id, operation.Table, column.Name, "RENAME 目标冲突：该列名已被 " + owner + " 使用"));
                         }
                         else
                         {
@@ -132,6 +140,8 @@ namespace DbChronicle.Compilation.Checks
 
                 var tablesBefore = new HashSet<string>(model.Tables.Keys, StringComparer.OrdinalIgnoreCase);
                 var columnsBefore = SnapshotColumns(model);
+                CheckPhysicalRules(unit, ddl, sink);
+                ApplyDialectDdl(unit, ddl, sink);
                 builder.Apply(model, unit);
                 PruneImplicitState(model, tablesBefore, columnsBefore, local);
                 ApplyAuxState(unit, aux);
@@ -140,9 +150,11 @@ namespace DbChronicle.Compilation.Checks
             return diagnostics;
         }
 
-        private static LocalCreations CollectLocalCreations(ChangeUnit unit)
+        private static LocalCreations CollectLocalCreations(ChangeUnit unit, string dialect,
+            string databaseVersion)
         {
             var local = new LocalCreations();
+            CollectRawSqlDeclarations(unit, dialect, databaseVersion, local);
             foreach (var operation in unit.Operations)
             {
                 if (operation is CreateTableOperation)
@@ -198,17 +210,17 @@ namespace DbChronicle.Compilation.Checks
                 var dropTable = operation as DropTableOperation;
                 if (dropTable != null)
                 {
-                    if (!model.Tables.ContainsKey(dropTable.Table) && !local.Tables.Contains(dropTable.Table))
-                    {
-                        diagnostics.Add(Error(DiagnosticCodes.ChainTableMissing, unit.Id, dropTable.Table, null,
-                            "删除不存在的表：" + dropTable.Table));
-                    }
                     continue;
                 }
 
                 var renameTable = operation as RenameTableOperation;
                 if (renameTable != null)
                 {
+                    if (!HasTableInfo(model, local, renameTable.Table))
+                    {
+                        continue;
+                    }
+
                     if (!model.Tables.ContainsKey(renameTable.Table) && !local.Tables.Contains(renameTable.Table))
                     {
                         diagnostics.Add(Error(DiagnosticCodes.ChainRenameSourceMissing, unit.Id, renameTable.Table, null,
@@ -264,14 +276,8 @@ namespace DbChronicle.Compilation.Checks
                     continue;
                 }
 
-                if (!model.Tables.ContainsKey(table) && !local.Tables.Contains(table))
+                if (!HasTableInfo(model, local, table))
                 {
-                    if (_strictReferenceCheck)
-                    {
-                        diagnostics.Add(Error(DiagnosticCodes.ChainTableMissing, unit.Id, table, null,
-                            "操作目标表在变更链中不存在：" + table));
-                    }
-
                     continue;
                 }
 
@@ -376,14 +382,20 @@ namespace DbChronicle.Compilation.Checks
                 var update = operation as UpdateOperation;
                 if (update != null)
                 {
-                    CheckAssignmentColumns(unit, operation.Table, update.Set, model, local, diagnostics);
+                    if (HasTableInfo(model, local, operation.Table))
+                    {
+                        CheckAssignmentColumns(unit, operation.Table, update.Set, model, local, diagnostics);
+                    }
                     continue;
                 }
 
                 var clean = operation as CleanOperation;
                 if (clean != null)
                 {
-                    CheckAssignmentColumns(unit, operation.Table, clean.Rules, model, local, diagnostics);
+                    if (HasTableInfo(model, local, operation.Table))
+                    {
+                        CheckAssignmentColumns(unit, operation.Table, clean.Rules, model, local, diagnostics);
+                    }
                     continue;
                 }
 
@@ -433,6 +445,34 @@ namespace DbChronicle.Compilation.Checks
             }
         }
 
+        private static void CollectRawSqlDeclarations(ChangeUnit unit, string dialect, string databaseVersion,
+            LocalCreations local)
+        {
+            if (string.IsNullOrEmpty(dialect))
+            {
+                return;
+            }
+
+            foreach (var operation in unit.Operations)
+            {
+                var rawSql = operation as RawSqlOperation;
+                if (rawSql == null)
+                {
+                    continue;
+                }
+
+                var probe = new DialectDdlModel(dialect, databaseVersion);
+                DialectDdlTracker.ApplyRawSql(probe, rawSql, unit.Id, new List<CompileDiagnostic>());
+                foreach (var pair in probe.Tables)
+                {
+                    local.Tables.Add(pair.Key);
+                    foreach (var columnName in pair.Value.Columns)
+                    {
+                        local.Columns.Add(ColumnKey(pair.Key, columnName));
+                    }
+                }
+            }
+        }
         private static Dictionary<string, HashSet<string>> SnapshotColumns(StructureModel model)
         {
             var snapshot = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
@@ -471,6 +511,173 @@ namespace DbChronicle.Compilation.Checks
         private static bool IsWildcardTable(string table)
         {
             return string.Equals((table ?? "").Trim(), "*", StringComparison.Ordinal);
+        }
+
+        private static bool HasTableInfo(StructureModel model, LocalCreations local, string table)
+        {
+            if (string.IsNullOrEmpty(table))
+            {
+                return false;
+            }
+
+            return model.Tables.ContainsKey(table) || local.Tables.Contains(table);
+        }
+
+        private static string NormalizeDialect(string dialectName)
+        {
+            var text = (dialectName ?? "").Trim().ToLowerInvariant();
+            if (text.Length == 0)
+            {
+                return null;
+            }
+
+            switch (text)
+            {
+                case "postgres":
+                case "pg":
+                case "pgsql":
+                    return "postgresql";
+                case "mssql":
+                    return "sqlserver";
+                default:
+                    return text;
+            }
+        }
+
+        private static void ApplyDialectDdl(ChangeUnit unit, DialectDdlModel ddl, List<CompileDiagnostic> sink)
+        {
+            if (ddl == null)
+            {
+                return;
+            }
+
+            var isMySqlFamily = string.Equals(ddl.Dialect, "mysql", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ddl.Dialect, "mariadb", StringComparison.OrdinalIgnoreCase);
+
+            foreach (var operation in unit.Operations)
+            {
+                var rawSql = operation as RawSqlOperation;
+                if (rawSql != null)
+                {
+                    DialectDdlTracker.ApplyRawSql(ddl, rawSql, unit.Id, sink);
+                    continue;
+                }
+
+                var create = operation as CreateTableOperation;
+                if (create != null)
+                {
+                    var state = ddl.GetOrCreate(create.Table);
+                    if (isMySqlFamily)
+                    {
+                        state.Engine = "InnoDB";
+                        state.Charset = "utf8mb4";
+                    }
+                    foreach (var definition in create.Columns)
+                    {
+                        state.Columns.Add(definition.Name);
+                    }
+                    continue;
+                }
+
+                var dropTable = operation as DropTableOperation;
+                if (dropTable != null)
+                {
+                    ddl.Remove(dropTable.Table);
+                    continue;
+                }
+
+                var column = operation as ColumnOperation;
+                if (column != null)
+                {
+                    TableDdlState columnState;
+                    if (ddl.TryGet(column.Table, out columnState))
+                    {
+                        switch (column.Action)
+                        {
+                            case ColumnAction.Add:
+                                columnState.Columns.Add(column.Name);
+                                break;
+                            case ColumnAction.Drop:
+                                columnState.Columns.Remove(column.Name);
+                                break;
+                            case ColumnAction.Rename:
+                                if (!string.IsNullOrEmpty(column.RenamedFrom))
+                                {
+                                    columnState.Columns.Remove(column.RenamedFrom);
+                                    columnState.Columns.Add(column.Name);
+                                }
+                                break;
+                        }
+                    }
+                    continue;
+                }
+
+                var tableOption = operation as TableOptionOperation;
+                if (tableOption != null)
+                {
+                    var optionState = ddl.GetOrCreate(tableOption.Table);
+                    if (!string.IsNullOrEmpty(tableOption.Engine))
+                    {
+                        optionState.Engine = tableOption.Engine;
+                    }
+                    if (!string.IsNullOrEmpty(tableOption.Charset))
+                    {
+                        optionState.Charset = tableOption.Charset;
+                    }
+                    if (!string.IsNullOrEmpty(tableOption.Collate))
+                    {
+                        optionState.Collation = tableOption.Collate;
+                    }
+                }
+            }
+        }
+
+        private static void CheckPhysicalRules(ChangeUnit unit, DialectDdlModel ddl, List<CompileDiagnostic> sink)
+        {
+            if (ddl == null)
+            {
+                return;
+            }
+
+            var warnedTables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var operation in unit.Operations)
+            {
+                var foreignKey = operation as ForeignKeyOperation;
+                if (foreignKey == null || foreignKey.Action == ObjectAction.Drop
+                    || warnedTables.Contains(foreignKey.Table))
+                {
+                    continue;
+                }
+
+                TableDdlState state;
+                if (!ddl.TryGet(foreignKey.Table, out state))
+                {
+                    continue;
+                }
+
+                if (string.Equals(state.Engine, "MyISAM", StringComparison.OrdinalIgnoreCase))
+                {
+                    warnedTables.Add(foreignKey.Table);
+                    sink.Add(new CompileDiagnostic
+                    {
+                        Code = DiagnosticCodes.MyIsamForeignKeyIgnored,
+                        Severity = DiagnosticSeverity.Warning,
+                        ChangeId = unit.Id,
+                        Table = foreignKey.Table,
+                        Message = "表 " + foreignKey.Table + " 的存储引擎为 MyISAM，外键会被 MySQL 静默忽略（实际不生效）"
+                    });
+                }
+            }
+        }
+
+        private static bool IsPending(ChangeUnit unit, string baseVersion)
+        {
+            if (string.IsNullOrEmpty(baseVersion))
+            {
+                return true;
+            }
+
+            return string.CompareOrdinal(unit.CurVersion ?? "", baseVersion) > 0;
         }
 
         private static void CheckColumnReference(
@@ -832,7 +1039,8 @@ namespace DbChronicle.Compilation.Checks
             return (table ?? "") + "." + (name ?? "");
         }
 
-        private static void CheckCrossUnitOrder(IReadOnlyList<ChangeUnit> units, List<CompileDiagnostic> diagnostics)
+        private static void CheckCrossUnitOrder(IReadOnlyList<ChangeUnit> units, HashSet<string> scoped,
+            List<CompileDiagnostic> diagnostics)
         {
             var createIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < units.Count; i++)
@@ -874,14 +1082,15 @@ namespace DbChronicle.Compilation.Checks
                         && !string.IsNullOrEmpty(foreignKey.RefTable))
                     {
                         int createdIn;
-                        if (createIndex.TryGetValue(foreignKey.RefTable, out createdIn) && createdIn > i)
+                        if (scoped.Contains(unit.Id)
+                            && createIndex.TryGetValue(foreignKey.RefTable, out createdIn) && createdIn > i)
                         {
                             diagnostics.Add(Error("E109", unit.Id, operation.Table, null,
                                 "外键引用的表 " + foreignKey.RefTable + " 由更晚的变更单元创建，顺序颠倒"));
                         }
 
                         int droppedIn;
-                        if (dropped.TryGetValue(foreignKey.RefTable, out droppedIn))
+                        if (scoped.Contains(unit.Id) && dropped.TryGetValue(foreignKey.RefTable, out droppedIn))
                         {
                             diagnostics.Add(Error("E109", unit.Id, operation.Table, null,
                                 "外键引用的表 " + foreignKey.RefTable + " 已被更早的变更单元删除"));
@@ -892,7 +1101,7 @@ namespace DbChronicle.Compilation.Checks
                     if (reference.Length > 0)
                     {
                         int droppedIn;
-                        if (dropped.TryGetValue(reference, out droppedIn))
+                        if (scoped.Contains(unit.Id) && dropped.TryGetValue(reference, out droppedIn))
                         {
                             diagnostics.Add(Error("E109", unit.Id, reference, null,
                                 "该表已由更早的变更单元删除，后续单元不能再引用（如需重建请先 CREATE）"));
@@ -902,7 +1111,8 @@ namespace DbChronicle.Compilation.Checks
             }
         }
 
-        private static void CheckReleaseCrossDay(IReadOnlyList<ChangeUnit> units, List<CompileDiagnostic> diagnostics)
+        private static void CheckReleaseCrossDay(IReadOnlyList<ChangeUnit> units, HashSet<string> scoped,
+            List<CompileDiagnostic> diagnostics)
         {
             var releaseDates = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
             var releaseOwner = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -928,7 +1138,7 @@ namespace DbChronicle.Compilation.Checks
 
             foreach (var pair in releaseDates)
             {
-                if (pair.Value.Count > 1)
+                if (pair.Value.Count > 1 && scoped.Contains(releaseOwner[pair.Key]))
                 {
                     diagnostics.Add(new CompileDiagnostic
                     {

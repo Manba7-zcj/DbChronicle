@@ -15,10 +15,12 @@ namespace DbChronicle.Scanner.Database
 
         public override ScanResult Read(IDbExecutor executor, ScanDatabaseOptions options)
         {
-            var result = new ScanResult();
+            var result = new ScanResult { Dialect = DialectName };
             var tables = executor.Query(
-                "SELECT TABLE_NAME, TABLE_COMMENT FROM information_schema.TABLES "
-                + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME");
+                "SELECT t.TABLE_NAME, t.TABLE_COMMENT, t.ENGINE, t.TABLE_COLLATION, t.ROW_FORMAT, c.CHARACTER_SET_NAME "
+                + "FROM information_schema.TABLES t "
+                + "LEFT JOIN information_schema.COLLATIONS c ON c.COLLATION_NAME = t.TABLE_COLLATION "
+                + "WHERE t.TABLE_SCHEMA = DATABASE() AND t.TABLE_TYPE = 'BASE TABLE' ORDER BY t.TABLE_NAME");
 
             var byTable = new Dictionary<string, ScannedTable>(StringComparer.OrdinalIgnoreCase);
             foreach (var row in tables)
@@ -32,7 +34,11 @@ namespace DbChronicle.Scanner.Database
                 var table = new ScannedTable
                 {
                     Name = name,
-                    Comment = options.IncludeComments ? NullIfEmpty(Str(row, "TABLE_COMMENT")) : null
+                    Comment = options.IncludeComments ? NullIfEmpty(Str(row, "TABLE_COMMENT")) : null,
+                    Engine = NullIfEmpty(Str(row, "ENGINE")),
+                    Charset = NullIfEmpty(Str(row, "CHARACTER_SET_NAME")),
+                    Collation = NullIfEmpty(Str(row, "TABLE_COLLATION")),
+                    RowFormat = NullIfEmpty(Str(row, "ROW_FORMAT"))
                 };
                 byTable[name] = table;
                 result.Tables.Add(table);

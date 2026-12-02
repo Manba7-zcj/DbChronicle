@@ -63,7 +63,7 @@ namespace DbChronicle.Cli
                 useAssembly = false;
             }
 
-            var output = ResolveOutputPath(args, "output-file", Path.Combine("migrations", "00000000_000000_baseline.xml"));
+            var output = ResolveOutputPath(args, "output-file", Path.Combine("migrations", "0000000000_baseline.xml"));
 
             ScanResult result;
             string sourceLabel;
@@ -178,7 +178,7 @@ namespace DbChronicle.Cli
         public static int ScanDatabase(CliArguments args)
         {
             var config = LoadConfig(args);
-            var output = ResolveOutputPath(args, "output-file", Path.Combine("migrations", "00000000_000000_baseline.xml"));
+            var output = ResolveOutputPath(args, "output-file", Path.Combine("migrations", "0000000000_baseline.xml"));
             var connection = ConnectionResolver.Resolve(config);
 
             var options = new ScanDatabaseOptions();

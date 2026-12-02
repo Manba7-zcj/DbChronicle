@@ -39,6 +39,9 @@ namespace DbChronicle.Diagnostics
         public const string CapabilityLevelAudit = "W043";
         public const string CapabilityLevelMissing = "W045";
         public const string LateSubmissionPatch = "W046";
+        public const string RawSqlStructureUnresolved = "W047";
+        public const string MyIsamForeignKeyIgnored = "W048";
+        public const string DialectSyntaxUnsupported = "W049";
         public const string CapabilityLevelDrift = "E120";
         public const string LateSubmission = "E121";
         public const string ReleaseManifestDrift = "E122";
@@ -47,6 +50,7 @@ namespace DbChronicle.Diagnostics
         public const string VersionFormatInvalid = "E128";
         public const string VersionChainMismatch = "E129";
         public const string DuplicateVersion = "E130";
+        public const string ChainBaselineMissing = "E131";
         public const string NarrowingType = "E054";
         public const string PrimaryKeyOrAutoIncrementChanged = "E055";
         public const string DataChangeWithoutWhere = "E056";

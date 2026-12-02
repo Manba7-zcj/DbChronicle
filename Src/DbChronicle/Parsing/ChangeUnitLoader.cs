@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System;
+using System.Xml.Linq;
 
 using DbChronicle.Configuration;
 using DbChronicle.Models;
@@ -40,12 +41,27 @@ namespace DbChronicle.Parsing
 
             foreach (var path in Directory.GetFiles(directory, "*.xml")
                 .Where(x => !string.Equals(Path.GetFileName(x), ConfigLoader.DefaultFileName, StringComparison.OrdinalIgnoreCase))
+                .Where(IsChangeUnitFile)
                 .OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
             {
                 units.Add(_parser.Parse(path));
             }
 
             return Sort(units);
+        }
+
+        public static bool IsChangeUnitFile(string path)
+        {
+            try
+            {
+                var document = XDocument.Load(path);
+                return document.Root != null
+                    && string.Equals(document.Root.Name.LocalName, "changeUnit", StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         public ChangeUnit LoadOne(string path)

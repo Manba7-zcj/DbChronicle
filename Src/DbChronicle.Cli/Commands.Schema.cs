@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
@@ -12,6 +13,7 @@ using DbChronicle.Compilation.Checks;
 using DbChronicle.Compilation.Compiler;
 using DbChronicle.Compilation.Dialects;
 using DbChronicle.Configuration;
+using DbChronicle.Diagnostics;
 using DbChronicle.Execution;
 using DbChronicle.Migrations.Executor;
 using DbChronicle.Migrations.Rollback;
@@ -36,17 +38,28 @@ namespace DbChronicle.Cli
                 throw new CliFailureException(ExitCodes.Usage, "未找到变更单元：" + loader.MigrationsDirectory);
             }
 
-            var chainDiagnostics = ChainValidator.Validate(allUnits, config);
-            PrintDiagnostics(chainDiagnostics);
-            if (chainDiagnostics.Any(x => x.Severity == DiagnosticSeverity.Error))
-            {
-                throw new CliFailureException(ExitCodes.Usage, "变更链校验未通过，已中止编译（详见上方诊断）");
-            }
-
             var emit = args.Get("emit", null);
             var pipeName = args.Get("pipe", null);
             var pipeMode = !string.IsNullOrEmpty(emit) || !string.IsNullOrEmpty(pipeName);
             var progress = pipeMode ? Console.Error : Console.Out;
+            var baseVersion = ResolveBaseVersion(args);
+
+            var chainDiagnostics = ChainValidator.Validate(allUnits, config, baseVersion);
+            if (pipeMode)
+            {
+                PrintDiagnostics(chainDiagnostics, Console.Error);
+            }
+            else
+            {
+                PrintDiagnostics(chainDiagnostics);
+            }
+
+            if (chainDiagnostics.Any(x => x.Severity == DiagnosticSeverity.Error))
+            {
+                throw new CliFailureException(ExitCodes.ChainInvalid,
+                    "变更链校验未通过，已中止编译（未生成任何 SQL）：" + DiagnosticSummary.Describe(chainDiagnostics)
+                    + "；变更目录：" + loader.MigrationsDirectory);
+            }
 
             // --pending / --change-id / --since：只编译目标子集（增量基底仍用全量单元构建，否则 MODIFY 补全会缺上下文）
             var units = SelectUnits(args, config, allUnits, progress);
@@ -70,7 +83,7 @@ namespace DbChronicle.Cli
 
             if (config.Options.IncludeRollback)
             {
-                Console.Error.WriteLine("warning W019: options.includeRollback 当前不生效，回滚请使用 db-chronicle rollback --to-release");
+                Console.Error.WriteLine("warning: options.includeRollback 当前不生效，回滚请使用 db-chronicle rollback --to-release");
             }
 
             if (pipeMode)
@@ -157,6 +170,36 @@ namespace DbChronicle.Cli
             return (version ?? "").Trim();
         }
 
+        private static string ResolveBaseVersion(CliArguments args)
+        {
+            var since = args.Get("since", null);
+            if (string.IsNullOrEmpty(since))
+            {
+                return null;
+            }
+
+            var value = since.Trim();
+            if (value.Length != 10 || !value.All(char.IsDigit)
+                || !DateTime.TryParseExact(value, "yyyyMMddHH", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out _))
+            {
+                throw new CliFailureException(ExitCodes.Usage,
+                    "--since 必须为 yyyyMMddHH 格式的数据库版本：" + value);
+            }
+
+            return value;
+        }
+
+        private static bool IsPendingUnit(ChangeUnit unit, string baseVersion)
+        {
+            if (string.IsNullOrEmpty(baseVersion))
+            {
+                return true;
+            }
+
+            return string.CompareOrdinal(unit.CurVersion ?? "", baseVersion) > 0;
+        }
+
         /// <summary>
         /// 选择要编译的单元：--change-id 指定单个；--since 只取版本之后的；--pending 过滤掉状态文件里已应用的；
         /// 都未指定时保持原行为（全量）。
@@ -182,7 +225,8 @@ namespace DbChronicle.Cli
             {
                 var sinceValue = NormalizeVersion(since);
                 var newer = allUnits
-                    .Where(x => string.CompareOrdinal(x.Id, sinceValue) > 0)
+                    .Where(x => !string.IsNullOrEmpty(x.CurVersion)
+                        && string.CompareOrdinal(x.CurVersion, sinceValue) > 0)
                     .ToList();
                 progress.WriteLine("自 " + sinceValue + " 之后共 " + newer.Count + " 个变更单元");
                 return newer;
@@ -401,7 +445,10 @@ namespace DbChronicle.Cli
             var dialect = DialectFactory.Create(config.Database.Dialect, config.Database.Version,
                 new DialectContext { IncrementalModify = compilerOptions.IncrementalModify });
 
-            foreach (var unit in units)
+            var baseVersion = ResolveBaseVersion(args);
+            var checkedUnits = units.Where(x => IsPendingUnit(x, baseVersion)).ToList();
+
+            foreach (var unit in checkedUnits)
             {
                 try
                 {
@@ -422,7 +469,8 @@ namespace DbChronicle.Cli
                 }
             }
 
-            diagnostics.AddRange(ChainValidator.Validate(units, config));
+            var chainDiagnostics = ChainValidator.Validate(units, config, baseVersion);
+            diagnostics.AddRange(chainDiagnostics);
 
             PrintDiagnostics(diagnostics);
 
@@ -432,11 +480,13 @@ namespace DbChronicle.Cli
 
             if (failed)
             {
-                Console.Error.WriteLine("校验未通过（" + units.Count + " 个变更单元）");
-                return ExitCodes.Usage;
+                Console.Error.WriteLine("校验未通过（" + checkedUnits.Count + " 个变更单元）：" + DiagnosticSummary.Describe(diagnostics));
+                return chainDiagnostics.Any(x => x.Severity == DiagnosticSeverity.Error)
+                    ? ExitCodes.ChainInvalid
+                    : ExitCodes.Usage;
             }
 
-            Console.WriteLine("校验通过（" + units.Count + " 个变更单元）");
+            Console.WriteLine("校验通过（" + checkedUnits.Count + " 个变更单元）");
             return ExitCodes.Success;
         }
 

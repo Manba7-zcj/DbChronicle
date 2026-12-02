@@ -3,12 +3,24 @@ using System;
 
 using DbChronicle.Common.Enums;
 using DbChronicle.Common;
+using DbChronicle.Compilation.Checks;
+using DbChronicle.Diagnostics;
 using DbChronicle.Models.Operations;
 
 namespace DbChronicle.Models
 {
     public sealed class StructureModelBuilder
     {
+        private readonly string _dialect;
+
+        private readonly string _databaseVersion;
+
+        public StructureModelBuilder(string dialect = null, string databaseVersion = null)
+        {
+            _dialect = string.IsNullOrEmpty(dialect) ? null : dialect.Trim().ToLowerInvariant();
+            _databaseVersion = databaseVersion;
+        }
+
         public StructureModel Build(IEnumerable<ChangeUnit> orderedUnits, string beforeChangeId)
         {
             var model = new StructureModel();
@@ -34,6 +46,13 @@ namespace DbChronicle.Models
 
         private void Apply(StructureModel model, SchemaOperation operation)
         {
+            var rawSql = operation as RawSqlOperation;
+            if (rawSql != null)
+            {
+                ApplyRawSql(model, rawSql);
+                return;
+            }
+
             var create = operation as CreateTableOperation;
             if (create != null)
             {
@@ -162,6 +181,37 @@ namespace DbChronicle.Models
                             : DefaultValueSpec.Value(defaultConstraint.Value);
                         table.SetColumn(updated);
                     }
+                }
+            }
+        }
+
+        private void ApplyRawSql(StructureModel model, RawSqlOperation operation)
+        {
+            if (_dialect == null)
+            {
+                return;
+            }
+
+            var ddl = new DialectDdlModel(_dialect, _databaseVersion);
+            var sink = new List<CompileDiagnostic>();
+            DialectDdlTracker.ApplyRawSql(ddl, operation, "", sink);
+
+            foreach (var pair in ddl.Tables)
+            {
+                TableModel table;
+                if (!model.Tables.TryGetValue(pair.Key, out table))
+                {
+                    table = new TableModel(pair.Key);
+                    model.Tables[pair.Key] = table;
+                }
+
+                foreach (var columnName in pair.Value.Columns)
+                {
+                    if (string.IsNullOrEmpty(columnName) || table.Columns.ContainsKey(columnName))
+                    {
+                        continue;
+                    }
+                    table.SetColumn(new ColumnDefinition { Name = columnName, Nullable = true });
                 }
             }
         }

@@ -14,11 +14,49 @@ namespace DbChronicle.Compilation.Checks
 {
     public static class ReleaseChecker
     {
-        public static IReadOnlyList<CompileDiagnostic> Check(IReadOnlyList<ChangeUnit> units, DbChronicleConfig config)
+        private const string BaselineVersion = "0000000000";
+
+        public static string BaselineVersionOf(ChangeUnit unit)
+        {
+            if (unit == null)
+            {
+                return null;
+            }
+
+            var name = string.IsNullOrEmpty(unit.SourcePath) ? "" : Path.GetFileName(unit.SourcePath);
+            if (name.Length >= 15
+                && name.EndsWith("_baseline.xml", StringComparison.OrdinalIgnoreCase))
+            {
+                var prefix = name.Substring(0, 10);
+                if (prefix.All(char.IsDigit))
+                {
+                    return prefix;
+                }
+            }
+
+            return string.IsNullOrEmpty(unit.CurVersion) ? null : unit.CurVersion;
+        }
+
+        public static ChangeUnit LatestBaseline(IReadOnlyList<ChangeUnit> units)
+        {
+            if (units == null)
+            {
+                return null;
+            }
+
+            return units
+                .Where(x => x.IsBaseline)
+                .OrderBy(x => BaselineVersionOf(x) ?? "", StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.Id ?? "", StringComparer.OrdinalIgnoreCase)
+                .LastOrDefault();
+        }
+
+        public static IReadOnlyList<CompileDiagnostic> Check(IReadOnlyList<ChangeUnit> units, DbChronicleConfig config,
+            string baseVersion = null)
         {
             var diagnostics = new List<CompileDiagnostic>();
-            CheckVersionChain(units, diagnostics);
-            CheckLateSubmission(units, config, diagnostics);
+            CheckVersionChain(units, baseVersion, diagnostics);
+            CheckLateSubmission(units, config, baseVersion, diagnostics);
             CheckManifests(units, config, diagnostics);
             return diagnostics;
         }
@@ -121,11 +159,11 @@ namespace DbChronicle.Compilation.Checks
         }
 
         private static void CheckLateSubmission(IReadOnlyList<ChangeUnit> units, DbChronicleConfig config,
-            List<CompileDiagnostic> diagnostics)
+            string baseVersion, List<CompileDiagnostic> diagnostics)
         {
             foreach (var unit in units)
             {
-                if (unit.IsBaseline)
+                if (unit.IsBaseline || !IsPending(unit, baseVersion))
                 {
                     continue;
                 }
@@ -203,42 +241,109 @@ namespace DbChronicle.Compilation.Checks
             }
         }
 
-        private static void CheckVersionChain(IReadOnlyList<ChangeUnit> units, List<CompileDiagnostic> diagnostics)
+        private static void CheckVersionChain(IReadOnlyList<ChangeUnit> units, string baseVersion,
+            List<CompileDiagnostic> diagnostics)
         {
             var ordered = units
                 .OrderBy(x => x.CurVersion ?? "", StringComparer.OrdinalIgnoreCase)
                 .ThenBy(x => x.Id ?? "", StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            var previousVersion = "0000000000";
-            var seenVersions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var unit in ordered)
+            var baseline = ordered.Where(x => x.IsBaseline).LastOrDefault();
+            var baselineVersion = baseline == null ? null : (BaselineVersionOf(baseline) ?? BaselineVersion);
+            var pending = ordered
+                .Where(x => !x.IsBaseline && (baseline == null
+                    || string.CompareOrdinal(x.CurVersion ?? "", baselineVersion ?? "") > 0))
+                .ToList();
+            if (pending.Count == 0)
             {
+                return;
+            }
+
+            var baseValue = (baseVersion ?? "").Trim();
+            var hasBase = !string.IsNullOrEmpty(baseValue);
+            var lowVersionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (hasBase)
+            {
+                foreach (var unit in ordered)
+                {
+                    if (!unit.IsBaseline && !string.IsNullOrEmpty(unit.CurVersion)
+                        && string.CompareOrdinal(unit.CurVersion, baseValue) <= 0)
+                    {
+                        lowVersionIds.Add(unit.Id);
+                    }
+                }
+            }
+
+            var previousVersion = baseline != null ? baselineVersion : (hasBase ? baseValue : "");
+            var previousUnit = baseline == null ? "" : baseline.Id;
+            var seenVersions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < pending.Count; i++)
+            {
+                var unit = pending[i];
                 if (!string.IsNullOrEmpty(unit.CurVersion) && !seenVersions.Add(unit.CurVersion))
                 {
                     diagnostics.Add(Error(DiagnosticCodes.DuplicateVersion, unit.Id, null,
                         "同一小时版本重复：" + unit.CurVersion + "，请修改文件名 / id / curVersion 使用新的小时版本"));
                 }
 
-                if (unit.IsBaseline)
+                if (i == 0 && baseline == null
+                    && string.Equals(unit.PreVersion, BaselineVersion, StringComparison.OrdinalIgnoreCase))
                 {
-                    previousVersion = unit.CurVersion;
-                    continue;
+                    diagnostics.Add(Error(DiagnosticCodes.ChainBaselineMissing, unit.Id, null,
+                        "变更链缺少基线锚点：单元 " + unit.Id + " 声明 preVersion=" + BaselineVersion
+                        + " 作为链起点，但该单元不是基线（curVersion 不是 0000000000，文件名也不是 *_baseline.xml），"
+                        + "变更链中也不存在基线单元；请先用 scan-db / scan 生成 0000000000_baseline.xml，"
+                        + "或把该单元改造为基线，否则编译结果无法从空库重演"));
                 }
 
                 if (!string.IsNullOrEmpty(unit.PreVersion)
+                    && !string.IsNullOrEmpty(previousVersion)
                     && !string.Equals(unit.PreVersion, previousVersion, StringComparison.OrdinalIgnoreCase))
                 {
-                    diagnostics.Add(Error(DiagnosticCodes.VersionChainMismatch, unit.Id, null,
-                        "preVersion 与变更链上前序版本不一致：声明=" + unit.PreVersion
-                        + "，实际=" + (string.IsNullOrEmpty(previousVersion) ? "<无>" : previousVersion)));
+                    if (lowVersionIds.Contains(previousUnit))
+                    {
+                        diagnostics.Add(Error(DiagnosticCodes.VersionChainMismatch, previousUnit, null,
+                            "变更单元版本 " + previousVersion + " 低于当前数据库版本 " + baseValue
+                            + "，却出现在更新目录中并挡在单元 " + unit.Id + " 前面：后者声明 preVersion="
+                            + unit.PreVersion + "，实际应接 " + previousVersion
+                            + "；请移出该低版本单元，或改用新的 curVersion 并同步修正后续单元"));
+                    }
+                    else
+                    {
+                        var expected = baseline != null && i == 0
+                            ? "种子库 " + previousUnit + " 的版本 " + previousVersion
+                            : (string.IsNullOrEmpty(previousUnit)
+                                ? "当前数据库版本 " + baseValue
+                                : "前一个变更单元 " + previousUnit + " 的 curVersion " + previousVersion);
+                        diagnostics.Add(Error(DiagnosticCodes.VersionChainMismatch, unit.Id, null,
+                            "preVersion 与升级链不连续：本单元声明 " + unit.PreVersion + "，应为" + expected
+                            + "；请按版本号顺序补齐或修正 preVersion"));
+                    }
                 }
 
-                if (string.IsNullOrEmpty(previousVersion)
-                    || string.Compare(unit.CurVersion, previousVersion, StringComparison.OrdinalIgnoreCase) > 0)
-                {
-                    previousVersion = unit.CurVersion;
-                }
+                previousVersion = unit.CurVersion;
+                previousUnit = unit.Id;
             }
+        }
+
+        private static bool IsPending(ChangeUnit unit, string baseVersion)
+        {
+            if (string.IsNullOrEmpty(baseVersion))
+            {
+                return true;
+            }
+
+            return string.CompareOrdinal(unit.CurVersion ?? "", baseVersion) > 0;
+        }
+
+        private static bool IsAfterBaseline(ChangeUnit unit, string baselineVersion)
+        {
+            if (string.IsNullOrEmpty(baselineVersion) || baselineVersion == BaselineVersion)
+            {
+                return true;
+            }
+
+            return string.CompareOrdinal(unit.CurVersion ?? "", baselineVersion) > 0;
         }
 
         private static bool TryParseVersion(string version, out DateTime value)

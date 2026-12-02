@@ -1041,9 +1041,22 @@ API 与 CLI `new` 命令共享同一套命名逻辑，保证文件名规范一�
 | 基线 `curVersion` 固定 `0000000000`                        | 解析失败 |
 | `curVersion` 与 `change_id` 的版本不一致时输出警告          | 警告     |
 | `preVersion` 若声明必须为合法 `yyyyMMddHH` 且早于当前版本   | 解析失败 |
-| `preVersion` 与链上前序版本不一致                          | 编译失败（E129） |
-| `preVersion` 省略                                          | 不启用显式版本链校验，保持旧行为 |
-| `preVersion="0000000000"`                                  | 基线前序版本，首个非基线单元可使用 |
+| `preVersion` 与升级链不连续                                | 编译失败（E129） |
+| `preVersion` 省略或留空（`preVersion=""`）                  | 不启用显式版本链校验：只按版本号比较，目标库版本低于本单元 `curVersion` 时才执行该单元 |
+
+**升级链校验（只校验变更单元之间的版本链，与当前数据库版本无关）：**
+
+1. 目录内**全部**变更单元都读取（更新成功后的单元**不删除**，目录即完整链），按 `curVersion` 升序、同版本再按 `id` 排序。
+2. 版本顺延：**以目录中版本号最新的种子库（`*_baseline.xml`）为锚点**；若存在多个基线（如 `0000000000_baseline` 与 `2022031212_baseline`），只有最新的那个作为起点，低于它的单元视为已被快照吸收（仍全量加载、但不参与链与引用检查）；没有基线时退化为链首。逐个单元校验——
+   - `preVersion` 若声明，必须等于前一个单元的 `curVersion`，否则 E129（提示「应为前一个变更单元 &lt;id&gt; 的 curVersion &lt;v&gt;」）；
+   - 链首单元的 `preVersion` 指向目录之外，无法校验，不判定；
+   - `curVersion` 重复 → E130。
+3. 非基线单元声明 `preVersion="0000000000"` 且目录中无基线 → E131（缺基线锚点）。
+4. `preVersion` 省略或留空的单元不参与链校验，仅按版本号比较决定是否执行。
+5. 当前数据库版本（`--since`）**只决定要更新哪些单元**：`curVersion > V` 的才编译/执行；引用与后果检查也只针对这些待应用单元，之前的单元作为结构推演上下文。
+6. 升级链不合法 → `compile` 退出码 7（区别于参数错误的 1），宿主按「升级数据库失败」拒绝启动（预期行为，不做放行）。
+7. `check` 同样接受 `--since`：只编译并校验基准版本之后的单元（不传则全量校验）。`apply` 以状态文件中已应用的最高 `curVersion` 选择待应用单元。
+| `preVersion="0000000000"`                                  | 基线前序版本；仅当链中存在基线单元（`0000000000_baseline.xml`）时，首个非基线单元可声明；链中无基线而首个非基线单元声明该值 → 编译失败（E131） |
 
 #### 4.5.4 表节点：`<table>`
 
@@ -1421,6 +1434,7 @@ INSERT INTO nor_sys_log (msg) VALUES ('migrated by 1.2.0');
 | `curVersion` 必填，格式 `yyyyMMddHH`，不得晚于当前 + 1 小时                 | 解析失败                                     |
 | `preVersion` 若声明必须为合法 `yyyyMMddHH` 且早于 `curVersion`              | 解析失败（E128）                             |
 | `preVersion` 与链上前序版本不一致                                          | 编译失败（E129）                             |
+| 首个非基线单元声明 `preVersion="0000000000"` 但链中无基线单元              | 编译失败（E131，链缺少基线锚点）             |
 | `type` 必须在 `LogicalType` 枚举内                                       | 解析失败                                     |
 | `FixedString` / `String` / `Binary` 必须显式提供 `length`                | 解析失败                                     |
 | `Blob` 的 `length` 属性被忽略，输出警告                                  | 警告                                         |
@@ -2743,7 +2757,8 @@ public sealed class CompileDiagnostic
 | E040      | 基线已冻结，只允许 `CREATE` / `ADD` 类操作                                                        |
 | E128      | `preVersion` 格式非法或晚于/等于 `curVersion`                                                      |
 | E130      | 同一小时版本重复，或新单元版本等于已应用最高版本；阻断升级                                        |
-| E129      | `preVersion` 与变更链/状态文件中的前序版本不一致                                                  |
+| E129      | `preVersion` 与升级链不连续：待应用的首个单元应等于当前数据库版本，其余应等于前一个待应用单元的 `curVersion`  |
+| E131      | 链缺少基线锚点：首个非基线单元声明 `preVersion="0000000000"`，但链中不存在基线单元                 |
 | E060      | `defaultValue` 与列类型不匹配（数值列写了字符串 / 小数、`Boolean` 写了非 `true` / `false`）        |
 | E101–E105 | 重复 ADD / MODIFY 目标冲突 / ADD-DROP 矛盾 / RENAME 目标冲突 / RENAME 后仍引用旧名                |
 | E106–E110 | DROP 不存在列 / `depends` 指向不存在的单元 / 补丁缺 `depends` / 跨单元顺序矛盾 / 变更单元 id 重复 |
@@ -3247,7 +3262,7 @@ var result = db.DbUpgrade();
 | 场景 | 内核行为 | CLI | 宿主（API） |
 | --- | --- | --- | --- |
 | 语句执行失败（含驱动异常） | 抛 `StatementExecutionException`（表名、语句序号、SQL、内部异常） | `Commands.Apply` 捕获，`Describe()` 输出，退出码 3 | 直接抛出，宿主 `try/catch` |
-| 链校验失败（引用 / 发布版本 / 升级顺序 / 能力级别） | 抛 `ChainValidationException`（带 `Diagnostics`） | 打印每条诊断，退出码 1 | 直接抛出，读 `Diagnostics` |
+| 链校验失败（引用 / 发布版本 / 升级顺序 / 能力级别） | 抛 `ChainValidationException`（带 `Diagnostics`） | 打印每条诊断，退出码 7 | 直接抛出，读 `Diagnostics` |
 | 空目录 / 干跑+标记已应用 | 抛 `MigrationConfigurationException` | 退出码 1 | 直接抛出 |
 | checksum 不一致 / 已应用文件丢失 | 抛 `MigrationStateException` | 退出码 3 | 直接抛出 |
 | 库级锁被占用 | 抛 `MigrationLockException` | 退出码 4 | 直接抛出 |
@@ -3923,6 +3938,7 @@ CI 靠退出码判断成败，不能依赖 stdout 文本。所有命令统一使
 | 4   | 无法获取库级互斥锁（另一进程正在 apply）                                | `apply`                                               |
 | 5   | 环境问题（连接失败、非交互环境缺 `DBCHRONICLE_CONN`）                   | 需要连接的命令                                        |
 | 6   | **缺少所需能力**（执行器 / 扫描器插件未部署到 `plugins/`）              | `upgrade` `scan --from database` `scan --from source` |
+| 7   | **升级链不合法**（版本顺延断裂 / 单元版本不高于基准 / 缺基线锚点 / 引用错误） | `compile` `check` `upgrade`                           |
 
 **约定：** `upgrade`（历史别名 `apply`，下文叙述统一用 `apply` 指代该命令）在任何非 0 退出前都不得写入 version_log 记录（有事务方言回滚并删除该单元的状态记录，无事务方言保持"半态 + `failure_at` 标记"）。`status` / `verify-checksum` 只读本地状态文件，不需要连接信息，因此不会返回 5。
 
@@ -4786,13 +4802,61 @@ MySQL 实测中发现并修复的问题（已加回归测试）：
 | L5 后果 | E054（类型/长度收窄）、E055（主键/自增变更）、E056（数据改写缺 `where`）、E057（精度损失）、E058（字符集收窄）、W034（约束收紧）、W035（Text→有界 String）、W036（重命名）、W037（类型族改变）、W038（字符集/排序规则）、W039（破坏性 rawSql）、W040（Decimal 缺省精度） |
 | 数据节点 | `update` / `clean` 的赋值列存在性、`seed` 行值个数（E118） |
 | 四入口一致 | `check` / `compile` / `apply` / `EmbeddedApi.Check()` 均执行链校验；`compile` 与 `apply` 在链非法时直接拒绝（`ExitCode=1`） |
-| 既有表模式 | 新增 `options.strictReferenceCheck`（默认 true，零配置模式默认 false）与 CLI `--strict-reference-check`；Demo 配置设为 false（表由既有系统创建） |
+| 宿主/组件分工（2026-12-02） | 宿主启动器只做搬运：把 `update\DataBaseNew` 下**所有** `.nii` 解密成 `.xml`、明文 `.xml` 也一并复制，不再按 `yyyyMMddHH` 文件名筛选（原有 `LooksLikeChangeUnit` 已移除）；是否为逻辑模型（根节点 `<changeUnit>`）、是否为种子库（`yyyyMMddHH_baseline.xml` 文件名 / `id` 后缀 / `curVersion=0000000000`）全部由组件判定；非 `<changeUnit>` 根节点的 XML 直接忽略（不报 E002） |
+| 校验语义定稿（2026-12-01/02） | 升级链校验**只针对变更单元之间的版本链**（排序后逐个顺延：preVersion 必须等于前一个单元的 curVersion；链首指向目录之外不判定；E130 重复版本；E131 无基线却声明 0000000000），**与当前数据库版本无关**——更新成功后的单元不删除，目录即完整链。**以目录中版本号最新的种子库为锚点**：存在多个基线时只取最新的，低于它的单元视为已被快照吸收（仍全量加载、不参与链与引用检查）。当前数据库版本（`--since`）只决定要更新哪些单元（`curVersion > V` 才编译/执行），引用与后果检查也只针对这些待应用单元，之前的单元作为结构推演上下文。`--since` 必须为 `yyyyMMddHH` 格式（否则参数错误退出 1）。升级链不合法退出码 7 |
+| 链锚点（E131） | 首个非基线单元声明 `preVersion="0000000000"` 且目录中不存在基线单元时报 E131（链缺少基线锚点，无法从空库重演）；存在基线时该写法合法，链首 preVersion 指向目录之外则不判定。链级检查（ReleaseChecker）提前到引用检查之前执行，根因诊断排在派生诊断之前 |
+| 诊断定位 | `CompileDiagnostic.ToString()` 输出 `error [<changeId>] <table>.<column>: <message>`——**只描述问题、不打印诊断码**，变更单元与表列可直接定位；诊断码仅保留在模型（`CompileDiagnostic.Code`）供测试/文档使用。`DiagnosticSummary.Describe` 统一生成「共 N 个错误、M 个警告；首要问题：<首条根因原文>」，用于 `CliFailureException` / `ChainValidationException` / `CompilationException` 的消息。`--emit pipe` / `--pipe` 模式下所有诊断走 stderr，不再污染管道流 |
+| 既有表模式 | ~~`options.strictReferenceCheck`~~ 已被「按表粒度尽力而为」语义取代（2026-12-01）：引用/列检查**只对模型中有结构信息的表执行**（链内创建过、或本单元刚创建）；无结构信息的表（安装包建的、目录外来源）直接跳过该表检查、继续下一个单元——避免把"表不在链里"误判为非法变更。链内"先删后引用"（E109）不受影响，删除记录本身就是结构信息。`strictReferenceCheck` 配置与 `--strict-reference-check` 参数保留兼容但不再改变行为 |
 | C2 发布版本链 | 版本号主参数由 `release` 改为 `curVersion`（旧 `release` 兼容读取），新增 `preVersion` 显式声明前序版本：E128（格式/顺序非法）、E129（与链上或状态文件中的前序版本不一致）、E121（迟交）、W046（补丁迟交）、E122（封版清单漂移）、E123（版本空洞）、E127（升级顺序倒挂：待应用单元低于已应用最高版本）、`release --freeze` 命令、`--accept-late-submission`；清单落在 `paths.releases`（默认 `./releases`）。`apply` 遇链/顺序校验错误抛 `ChainValidationException`（带 Diagnostics），CLI 打印后退出 1 |
 | C3 能力版本链 | `database.capabilityLevel` + `options.versionDriftPolicy`：E120（strict）、W043（warn）、W045（旧状态缺字段）；状态文件 `<applied>` 记录 `dialectVersion` / `capabilityLevel` |
 
 未实现并按分期保留：W041 / W042、V 类探针（`verifyDataBeforeTighten`）、C2 的 E124 / W047、C3 的 W044 与 SQL 快照 diff、基线种子（§15）、检查的顺序推进性能优化。
 
 验证：`DbChronicle.Tests` 268 通过（`ChainCheckTests` 27 + `ReleaseChainTests` 20）、`Cli.Tests` 44、`IntegrationTests` 35、`Scanner.Tests` 7；`Test/DbChronicle.Demo` 的 `check` 恢复通过（6 个单元，仅剩 W009/W022 提示）。
+
+### 16.10 2026-12-02 临时库预执行验证闭环（设计定稿，待实施）
+
+升级链合法性检查（L2/L3/L5、E111–E119、E127/E129/E130/E131 等）已收尾，但编译产物能否在目标方言真实执行仍缺最后一个闭环。新增「临时库预执行验证」：在临时库中用同一份编译 SQL 重演种子库与本次变更，全部成功才允许对实际库执行升级；任一异常直接返回异常信息并阻塞宿主启动。
+
+**职责边界（2026-12-02 定稿）**
+
+| 层 | 职责 |
+| --- | --- |
+| 组件内核上层 | 库实例创建：建库 / 删库、创建 executor 实例并管理生命周期。EmbeddedApi 由宿主负责；CLI 由 `preflight` 命令层负责 |
+| 组件内核 | 除建库外全部：单元加载与链校验、种子 SQL 编译、临时库重放、待应用 SQL 预执行、实际库升级、失败异常。内核不构造连接串、不引用驱动、不 Dispose 上层传入的 executor |
+
+公共能力收敛为内核方法 `PreflightService.Validate(units, since, tempExecutor)`，只依赖 `IDbExecutor`；实际库升级复用现有 `DbUpgrade` / `SchemaExecutor` 路径。CLI 与 EmbeddedApi 共享同一份编译与执行编排，不写两套实现。
+
+**执行流程**
+
+1. 加载全部单元（含 `yyyyMMddHH_baseline.xml`），执行现有链校验（链非法沿用既有退出码 / 异常）。
+2. 按链顺序编译 baseline + `curVersion <= since` 的已发布单元，得到种子 SQL 序列（含 `seed` 数据，与实际升级同源）。
+3. 编译 `curVersion > since` 的待应用单元，得到本次 SQL 序列。
+4. 用临时库 executor 依次执行种子 SQL、本次 SQL；记录失败单元 id、语句序号、原始 SQL、异常原文。
+5. 全部成功：用实际库 executor 执行本次 SQL 完成升级，版本号按既有机制写回。
+6. 失败：不触碰实际库，抛出异常 / 返回非 0 与错误文本。
+
+**两种上层形态**
+
+- CLI：`preflight --migrations <dir> --since <yyyyMMddHH> --dialect <d> --db-version <v> --host <h> --port <p> --user <u> --database <db> --temp-database dbchronicle_preflight`。固定库名 `dbchronicle_preflight`，先 `DROP IF EXISTS` 再 `CREATE`，`finally` 断连后 `DROP`（PG 必须无活动连接）。密码走环境变量 `DBCHRONICLE_DB_PASSWORD`，不进命令行与日志。
+- EmbeddedApi：`DbUpgradeOptions` 增加 `IDbExecutor PreflightExecutor`（非空即启用预执行）；构造时注入的 executor 继续作为实际库实例。宿主负责建 / 删临时库与两个 executor 的创建和释放。API 不暴露建库 / 删库方法。
+
+**失败语义与边界**
+
+| 场景 | 处理 |
+| --- | --- |
+| `--since` 已是最新（无待应用单元） | 跳过预执行，直接成功，不建库 |
+| 缺少基线 | 由 E131 覆盖，明确报错，不建空库静默放行 |
+| 建库权限不足 | CLI 退出码 5（Environment）+ stderr 原文；API 抛异常；两者均阻塞启动，不降级放行 |
+| 临时库清理 | 按用户选择「固定名、总是删除」：成功失败都 DROP，不保留失败现场；错误文本保留完整上下文供宿主写 `launch.log` |
+| 并发 | 固定库名假定单机单实例启动器；多实例并发不在本次范围 |
+| 方言 | MySQL DDL 隐式提交，隔离依赖 DROP DATABASE 而非事务回滚；PG / SQL Server / SQLite 按各自方言执行 |
+| 性能 | 重放 122 个单元 + 197KB baseline 预计数秒到数十秒；建库 / 种子 / 预执行 / 实际升级 / 清理各打点耗时 |
+| 兼容性 | 本次不改 `IDbChronicle` 既有方法签名，仅扩展 `DbUpgradeOptions`；不新增驱动、不新建连接层 |
+
+**宿主接线（CLI 路径）**：`CDBCtrl::UpdateByCompile` 在现有 `compile --emit pipe` 之前调用 `preflight`；非 0 写 ERROR 日志并返回 false，`CDBCtrl::Init` 随之失败，启动器被阻塞。两步共用 `CDecryptedFolder::Prepare` 解密出的同一个临时迁移目录。
+
+**验证计划**：单测用假 executor 验证调用顺序与失败短路；集成测试覆盖 PG / MySQL 成功与失败用例；CLI 测试覆盖退出码与参数校验；宿主实测成功放行与 SQL 失败阻塞两条路径。分期：本次落地 CLI + EmbeddedApi 双路径与公共内核方法；固定库名的多实例并发优化留待后续。
 
 ---
 

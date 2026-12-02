@@ -1,6 +1,9 @@
+using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
+using DbChronicle.Common.Enums;
 using DbChronicle.Models;
 
 namespace DbChronicle.Scanner
@@ -30,6 +33,11 @@ namespace DbChronicle.Scanner
                 AppendTable(sb, table);
             }
 
+            foreach (var table in result.Tables)
+            {
+                AppendDialectTableOptions(sb, result, table);
+            }
+
             if (result.Warnings.Count > 0)
             {
                 sb.Append('\n');
@@ -43,6 +51,64 @@ namespace DbChronicle.Scanner
 
             sb.Append("</changeUnit>\n");
             return sb.ToString();
+        }
+
+        private void AppendDialectTableOptions(StringBuilder sb, ScanResult result, ScannedTable table)
+        {
+            if (string.Equals(result.Dialect, "postgresql", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrEmpty(table.Tablespace))
+                {
+                    return;
+                }
+                var pgSql = "ALTER TABLE " + (char)34 + table.Name.Replace(((char)34).ToString(), ((char)34).ToString() + (char)34) + (char)34
+                    + " SET TABLESPACE " + (char)34 + table.Tablespace.Replace(((char)34).ToString(), ((char)34).ToString() + (char)34) + (char)34 + ";";
+                sb.Append('\n');
+                sb.Append("  <rawSql name=").Append((char)34).Append(Escape(table.Name)).Append((char)34).Append(">\n");
+                sb.Append("    <sql dialect=").Append((char)34).Append("postgresql").Append((char)34).Append(">").Append(Escape(pgSql)).Append("</sql>\n");
+                sb.Append("  </rawSql>\n");
+                return;
+            }
+
+            var parts = BuildMySqlOptionParts(table);
+            if (parts.Count == 0)
+            {
+                return;
+            }
+
+            var sql = "ALTER TABLE `" + table.Name.Replace("`", "``") + "` " + string.Join(" ", parts) + ";";
+            sb.Append('\n');
+            sb.Append("  <rawSql name=\"").Append(Escape(table.Name)).Append("\">\n");
+            sb.Append("    <sql dialect=\"mysql\">").Append(Escape(sql)).Append("</sql>\n");
+            sb.Append("    <sql dialect=\"mariadb\">").Append(Escape(sql)).Append("</sql>\n");
+            sb.Append("  </rawSql>\n");
+        }
+
+        private static List<string> BuildMySqlOptionParts(ScannedTable table)
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrEmpty(table.Engine)
+                && !string.Equals(table.Engine, "InnoDB", StringComparison.OrdinalIgnoreCase))
+            {
+                parts.Add("ENGINE=" + table.Engine);
+            }
+            if (!string.IsNullOrEmpty(table.Charset)
+                && !string.Equals(table.Charset, "utf8mb4", StringComparison.OrdinalIgnoreCase))
+            {
+                parts.Add("DEFAULT CHARSET=" + table.Charset);
+            }
+            if (!string.IsNullOrEmpty(table.Collation)
+                && !string.Equals(table.Collation, "utf8mb4_general_ci", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(table.Collation, "utf8mb4_0900_ai_ci", StringComparison.OrdinalIgnoreCase))
+            {
+                parts.Add("COLLATE=" + table.Collation);
+            }
+            if (!string.IsNullOrEmpty(table.RowFormat)
+                && !string.Equals(table.RowFormat, "Default", StringComparison.OrdinalIgnoreCase))
+            {
+                parts.Add("ROW_FORMAT=" + table.RowFormat);
+            }
+            return parts;
         }
 
         private void AppendTable(StringBuilder sb, ScannedTable table)
@@ -150,7 +216,7 @@ namespace DbChronicle.Scanner
             }
             if (!string.IsNullOrEmpty(column.DefaultValue))
             {
-                sb.Append(" defaultValue=\"").Append(Escape(column.DefaultValue)).Append('"');
+                sb.Append(" defaultValue=\"").Append(Escape(FormatBooleanDefault(column, column.DefaultValue))).Append('"');
             }
             if (!string.IsNullOrEmpty(column.Comment))
             {
@@ -160,9 +226,41 @@ namespace DbChronicle.Scanner
             return sb.ToString();
         }
 
+        private static string FormatBooleanDefault(ScannedColumn column, string value)
+        {
+            if (column.Type != LogicalType.Boolean)
+            {
+                return value;
+            }
+
+            var text = value.Trim();
+            if (text == "0")
+            {
+                return "false";
+            }
+            if (text == "1")
+            {
+                return "true";
+            }
+            return value;
+        }
+
         private static string Escape(string value)
         {
-            return (value ?? "").Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
+            var text = (value ?? "").Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
+            if (text.IndexOf('\r') >= 0)
+            {
+                text = text.Replace("\r", "&#13;");
+            }
+            if (text.IndexOf('\n') >= 0)
+            {
+                text = text.Replace("\n", "&#10;");
+            }
+            if (text.IndexOf('\t') >= 0)
+            {
+                text = text.Replace("\t", "&#9;");
+            }
+            return text;
         }
 
         private static string XmlCommentSafe(string value)

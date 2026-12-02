@@ -343,7 +343,10 @@ namespace DbChronicle.Tests
         {
             var directory = TestSupport.CreateMigrationsDirectory();
             TestSupport.WriteUnit(directory, "20261127_100005_chain",
-                "  <table name=\"ghost\" action=\"ALTER\">\n"
+                "  <table name=\"t2\" action=\"CREATE\">\n"
+                + "    <column name=\"c\" action=\"ADD\" type=\"Int32\" nullable=\"true\"/>\n"
+                + "  </table>\n"
+                + "  <table name=\"t2\" action=\"ALTER\">\n"
                 + "    <column name=\"c\" action=\"ADD\" type=\"Int32\" nullable=\"true\"/>\n"
                 + "  </table>");
 
@@ -356,8 +359,8 @@ namespace DbChronicle.Tests
             {
                 var error = Assert.Throws<ChainValidationException>(() => chronicle.DbUpgrade());
 
-                Assert.Contains(error.Diagnostics, x => x.Code == "E111");
-                Assert.Equal(1, error.ExitCode);
+                Assert.Contains(error.Diagnostics, x => x.Code == "E113");
+                Assert.Equal(DbChronicle.Diagnostics.ExitCodes.ChainInvalid, error.ExitCode);
             }
         }
 
@@ -366,7 +369,10 @@ namespace DbChronicle.Tests
         {
             var directory = TestSupport.CreateMigrationsDirectory();
             TestSupport.WriteUnit(directory, "20261127_100006_chain",
-                "  <table name=\"ghost\" action=\"ALTER\">\n"
+                "  <table name=\"t2\" action=\"CREATE\">\n"
+                + "    <column name=\"c\" action=\"ADD\" type=\"Int32\" nullable=\"true\"/>\n"
+                + "  </table>\n"
+                + "  <table name=\"t2\" action=\"ALTER\">\n"
                 + "    <column name=\"c\" action=\"ADD\" type=\"Int32\" nullable=\"true\"/>\n"
                 + "  </table>");
 
@@ -379,7 +385,7 @@ namespace DbChronicle.Tests
                 var error = Assert.Throws<ChainValidationException>(() => chronicle.Compile());
 
                 Assert.Contains("编译失败", error.Message);
-                Assert.Contains(error.Diagnostics, x => x.Code == "E111");
+                Assert.Contains(error.Diagnostics, x => x.Code == "E113");
             }
         }
 
@@ -411,7 +417,7 @@ namespace DbChronicle.Tests
                     () => chronicle.DbUpgrade(new DbUpgradeOptions { DryRun = true }));
 
                 Assert.Contains(error.Diagnostics, x => x.Code == "E127");
-                Assert.Equal(1, error.ExitCode);
+                Assert.Equal(DbChronicle.Diagnostics.ExitCodes.ChainInvalid, error.ExitCode);
             }
         }
 

@@ -23,6 +23,9 @@ namespace DbChronicle.Demo.OperationTests
     {
         private static readonly Regex VersionPattern = new Regex(@"^\d+(\.\d+){0,2}", RegexOptions.Compiled);
 
+        private static readonly Regex VersionAttributePattern = new Regex(
+            "curVersion=\"(\\d{10})\"", RegexOptions.Compiled);
+
         private readonly ConsoleReporter _console;
         private readonly DbChronicleConfig _baseConfig;
 
@@ -138,7 +141,14 @@ namespace DbChronicle.Demo.OperationTests
                 return result;
             }
 
-            File.Copy(source, Path.Combine(migrationsDirectory, testCase.FileName), true);
+            var compliantName = ResolveCompliantFileName(source);
+            if (compliantName == null)
+            {
+                result.FatalError = "夹具缺少合法 curVersion，无法按 yyyyMMddHH.xml 复制：" + source;
+                return result;
+            }
+
+            File.Copy(source, Path.Combine(migrationsDirectory, compliantName), true);
             WriteBaseline(testCase, migrationsDirectory);
             var config = CreateConfig(caseDirectory, dialect, version, testCase.IncrementalModify);
             var factory = AdoNetExecutorFactory.Resolve(dialect);
@@ -171,9 +181,7 @@ namespace DbChronicle.Demo.OperationTests
                     }
 
                     var units = new ChangeUnitLoader(config).LoadAll();
-                    var unit = units.FirstOrDefault(x => string.Equals(
-                            Path.GetFileName(x.SourcePath ?? ""), testCase.FileName, StringComparison.OrdinalIgnoreCase))
-                        ?? units.LastOrDefault();
+                    var unit = units.LastOrDefault(x => !x.IsBaseline) ?? units.FirstOrDefault();
                     if (unit == null)
                     {
                         result.FatalError = "逻辑模型文件未解析出变更单元";
@@ -275,6 +283,14 @@ namespace DbChronicle.Demo.OperationTests
             }
 
             return result;
+        }
+
+        private static string ResolveCompliantFileName(string source)
+        {
+            var head = File.ReadAllText(source);
+            var match = VersionAttributePattern.Match(head);
+            var version = match.Success ? match.Groups[1].Value : "";
+            return version.Length == 10 ? version + ".xml" : null;
         }
 
         private static void WriteBaseline(OperationTestCase testCase, string migrationsDirectory)

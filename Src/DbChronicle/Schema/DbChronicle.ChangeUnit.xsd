@@ -31,19 +31,26 @@
 
   <xs:simpleType name="ChangeId">
     <xs:annotation>
-      <xs:documentation>变更单元 id：8 位日期开头，通常为 yyyyMMdd_HHmmss_短哈希；必须与文件名前缀一致。</xs:documentation>
+      <xs:documentation>变更单元 id：仅作文档记录，可为空，不参与校验。</xs:documentation>
     </xs:annotation>
-    <xs:restriction base="xs:string">
-      <xs:pattern value="[0-9]{8}(_[A-Za-z0-9_.-]+)*" />
-    </xs:restriction>
+    <xs:restriction base="xs:string" />
   </xs:simpleType>
 
   <xs:simpleType name="Release">
     <xs:annotation>
-      <xs:documentation>发布版本：8 位日期 yyyyMMdd；基线固定 00000000；不得晚于当前日期 + 1 天。</xs:documentation>
+      <xs:documentation>小时版本：yyyyMMddHH；基线固定 0000000000；不得晚于当前时间 + 1 小时。</xs:documentation>
     </xs:annotation>
     <xs:restriction base="xs:string">
-      <xs:pattern value="[0-9]{8}" />
+      <xs:pattern value="[0-9]{10}" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="OptionalVersion">
+    <xs:annotation>
+      <xs:documentation>可选前序版本：可省略、也可写成空串（两者等价）。省略或留空表示不启用显式升级链校验——只按版本号比较，目标库版本低于本单元 curVersion 时才执行该单元；填写时必须为 yyyyMMddHH、早于 curVersion，并与链上前一个单元的 curVersion 一致。</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="([0-9]{10})?" />
     </xs:restriction>
   </xs:simpleType>
 
@@ -1419,7 +1426,7 @@
 
   <xs:element name="changeUnit">
     <xs:annotation>
-      <xs:documentation>变更单元根节点。文件名必须是 {yyyyMMdd_HHmmss}.xml 或 {yyyyMMdd}.xml；id 必须与文件名前缀一致；release 必填。</xs:documentation>
+      <xs:documentation>变更单元根节点。文件名必须是 {yyyyMMddHH}.xml，基线为 {yyyyMMddHH}_baseline.xml；id 仅作文档记录；curVersion 必填，preVersion 可选。</xs:documentation>
     </xs:annotation>
     <xs:complexType>
       <xs:choice minOccurs="0" maxOccurs="unbounded">
@@ -1438,19 +1445,24 @@
         <xs:element name="procedure" type="ScriptType" />
         <xs:element name="function" type="ScriptType" />
       </xs:choice>
-      <xs:attribute name="id" type="ChangeId" use="required">
+      <xs:attribute name="id" type="ChangeId" use="optional">
         <xs:annotation>
-          <xs:documentation>变更单元 id（必填）：8 位日期开头，必须与文件名前缀一致。</xs:documentation>
+          <xs:documentation>变更单元 id（可选）：仅作文档记录，可为空，不参与校验。</xs:documentation>
         </xs:annotation>
       </xs:attribute>
-      <xs:attribute name="author" type="NonEmptyString" use="required">
+      <xs:attribute name="author" type="xs:string" use="optional">
         <xs:annotation>
-          <xs:documentation>变更作者（必填）。</xs:documentation>
+          <xs:documentation>变更作者（可选）：仅作文档记录，可为空，不参与校验。</xs:documentation>
         </xs:annotation>
       </xs:attribute>
-      <xs:attribute name="release" type="Release" use="required">
+      <xs:attribute name="curVersion" type="Release" use="required">
         <xs:annotation>
-          <xs:documentation>所属发布版本（必填）：yyyyMMdd；基线固定 00000000；不得晚于当前日期 + 1 天。</xs:documentation>
+          <xs:documentation>当前版本号（必填）：yyyyMMddHH；基线固定 0000000000；不得晚于当前时间 + 1 小时。</xs:documentation>
+        </xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="preVersion" type="OptionalVersion" use="optional">
+        <xs:annotation>
+          <xs:documentation>前一个版本号（可选，可留空）：不填或留空等价，此时不做升级链校验，只按版本号比较——目标库版本低于本单元 curVersion 时才执行本单元；填写时必须为 yyyyMMddHH、早于 curVersion，且等于链上前一个单元的 curVersion，否则编译报错。</xs:documentation>
         </xs:annotation>
       </xs:attribute>
       <xs:attribute name="lateSubmission" type="BooleanLiteral">

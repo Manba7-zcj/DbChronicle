@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 using DbChronicle.Models.Operations;
 
@@ -21,7 +22,17 @@ namespace DbChronicle.Models
 
         public bool IsBaseline
         {
-            get { return CurVersion == "0000000000" || (Id ?? "").EndsWith("_baseline", StringComparison.OrdinalIgnoreCase); }
+            get
+            {
+                if (CurVersion == "0000000000"
+                    || (Id ?? "").EndsWith("_baseline", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                var name = string.IsNullOrEmpty(SourcePath) ? "" : Path.GetFileNameWithoutExtension(SourcePath);
+                return name.EndsWith("_baseline", StringComparison.OrdinalIgnoreCase);
+            }
         }
 
         public override string ToString()

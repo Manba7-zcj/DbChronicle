@@ -25,9 +25,15 @@ namespace DbChronicle.Models
             }
 
             var prefix = Severity == DiagnosticSeverity.Error ? "error" : (Severity == DiagnosticSeverity.Info ? "info" : "warning");
-            return string.IsNullOrEmpty(target)
-                ? prefix + " " + Code + ": " + Message
-                : prefix + " " + Code + " " + target + ": " + Message;
+            var location = string.IsNullOrEmpty(ChangeId) ? "" : "[" + ChangeId + "]";
+            if (!string.IsNullOrEmpty(target))
+            {
+                location = location.Length == 0 ? target : location + " " + target;
+            }
+
+            return location.Length == 0
+                ? prefix + ": " + Message
+                : prefix + " " + location + ": " + Message;
 }
 }
 }

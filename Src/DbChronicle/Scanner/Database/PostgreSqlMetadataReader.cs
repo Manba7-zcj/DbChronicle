@@ -15,14 +15,14 @@ namespace DbChronicle.Scanner.Database
 
         public override ScanResult Read(IDbExecutor executor, ScanDatabaseOptions options)
         {
-            var result = new ScanResult();
+            var result = new ScanResult { Dialect = DialectName };
             var byTable = new Dictionary<string, ScannedTable>(StringComparer.OrdinalIgnoreCase);
 
             var tables = executor.Query(
-                "SELECT c.relname AS table_name, obj_description(c.oid, 'pg_class') AS comment "
+                "SELECT c.relname AS table_name, obj_description(c.oid, 'pg_class') AS comment, ts.spcname AS tablespace "
                 + "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                + "LEFT JOIN pg_tablespace ts ON ts.oid = c.reltablespace "
                 + "WHERE c.relkind = 'r' AND n.nspname = current_schema() ORDER BY c.relname");
-
             foreach (var row in tables)
             {
                 var name = Str(row, "table_name");
@@ -35,6 +35,7 @@ namespace DbChronicle.Scanner.Database
                 {
                     Name = name,
                     Comment = options.IncludeComments ? NullIfEmpty(Str(row, "comment")) : null
+                    ,Tablespace = NullIfEmpty(Str(row, "tablespace"))
                 };
                 byTable[name] = table;
                 result.Tables.Add(table);

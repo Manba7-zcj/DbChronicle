@@ -20,43 +20,18 @@ namespace DbChronicle.Tests
             + "  </table>";
 
         [Fact]
-        public void Check_ShouldReportMissingTable()
+        public void Check_ShouldSkipUnknownTable()
         {
-            var diagnostics = Check(true, Alter("ghost", Column("c", "ADD", " type=\"Int32\" nullable=\"true\"")));
-
-            Assert.Contains(diagnostics, x => x.Code == "E111");
-        }
-
-        [Fact]
-        public void Check_ShouldSkipWildcardTable()
-        {
-            var diagnostics = Check(true, Alter("*", Column("c", "ADD", " type=\"Int32\" nullable=\"true\"")));
-
-            Assert.DoesNotContain(diagnostics, x => x.Severity == DbChronicle.Common.Enums.DiagnosticSeverity.Error);
-        }
-
-        [Fact]
-        public void Check_ShouldSkipMissingTable_WhenStrictReferenceCheckDisabled()
-        {
-            var diagnostics = Check(false, Alter("ghost", Column("c", "ADD", " type=\"Int32\" nullable=\"true\"")));
+            var diagnostics = Check(Alter("ghost", Column("c", "ADD", " type=\"Int32\" nullable=\"true\"")));
 
             Assert.DoesNotContain(diagnostics, x => x.Code == "E111");
-        }
-
-        [Fact]
-        public void Check_ShouldNotLoseDiagnostics_AfterImplicitTable()
-        {
-            var diagnostics = Check(true,
-                Alter("ghost", Column("c1", "ADD", " type=\"Int32\" nullable=\"true\"")),
-                Alter("ghost", Column("c2", "ADD", " type=\"Int32\" nullable=\"true\"")));
-
-            Assert.Equal(2, diagnostics.Count(x => x.Code == "E111"));
+            Assert.DoesNotContain(diagnostics, x => x.Severity == DbChronicle.Common.Enums.DiagnosticSeverity.Error);
         }
 
         [Fact]
         public void Check_ShouldReportMissingColumn_OnModify()
         {
-            var diagnostics = Check(true,
+            var diagnostics = Check(
                 Alter("t", Column("nope", "MODIFY", " type=\"String\" length=\"10\" nullable=\"true\"")));
 
             Assert.Contains(diagnostics, x => x.Code == "E112");
@@ -65,7 +40,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldReportDuplicateAdd_AgainstBaseline()
         {
-            var diagnostics = Check(true, Alter("t", Column("name", "ADD", " type=\"String\" length=\"50\" nullable=\"true\"")));
+            var diagnostics = Check(Alter("t", Column("name", "ADD", " type=\"String\" length=\"50\" nullable=\"true\"")));
 
             Assert.Contains(diagnostics, x => x.Code == "E113");
         }
@@ -80,7 +55,7 @@ namespace DbChronicle.Tests
                 + "    <column name=\"c\" action=\"ADD\" type=\"Int32\" nullable=\"true\"/>\n"
                 + "  </table>";
 
-            var diagnostics = Check(true, body);
+            var diagnostics = Check(body);
 
             Assert.Contains(diagnostics, x => x.Code == "E113");
         }
@@ -88,7 +63,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldReportPrimaryKeyAdd_WhenTableAlreadyHasPrimaryKey()
         {
-            var diagnostics = Check(true,
+            var diagnostics = Check(
                 Alter("t", "    <primaryKey action=\"ADD\" columns=\"id\"/>\n"));
 
             Assert.Contains(diagnostics, x => x.Code == "E114");
@@ -97,7 +72,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldReportMissingIndex_OnDrop()
         {
-            var diagnostics = Check(true, Alter("t", "    <index name=\"ix_missing\" action=\"DROP\"/>\n"));
+            var diagnostics = Check(Alter("t", "    <index name=\"ix_missing\" action=\"DROP\"/>\n"));
 
             Assert.Contains(diagnostics, x => x.Code == "E115");
         }
@@ -105,7 +80,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldReportForeignKeyTargetMissing()
         {
-            var diagnostics = Check(true,
+            var diagnostics = Check(
                 Alter("t", "    <foreignKey name=\"fk\" action=\"ADD\" columns=\"id\" refTable=\"missing\" refColumns=\"id\"/>\n"));
 
             Assert.Contains(diagnostics, x => x.Code == "E116");
@@ -114,7 +89,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldReportRenameSourceMissing()
         {
-            var diagnostics = Check(true,
+            var diagnostics = Check(
                 Alter("t", Column("name2", "RENAME", " renamedFrom=\"nope\"")));
 
             Assert.Contains(diagnostics, x => x.Code == "E117");
@@ -123,7 +98,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldReportSeedRowMismatch()
         {
-            var diagnostics = Check(true,
+            var diagnostics = Check(
                 Alter("t", "    <seed columns=\"id,name\">\n      <row values=\"1\"/>\n    </seed>\n"));
 
             Assert.Contains(diagnostics, x => x.Code == "E118");
@@ -137,7 +112,7 @@ namespace DbChronicle.Tests
                 + "    <update stage=\"before\" set=\"c=1\" where=\"1=1\"/>\n"
                 + "  </table>";
 
-            var diagnostics = Check(true, body);
+            var diagnostics = Check(body);
 
             Assert.Contains(diagnostics, x => x.Code == "E119");
         }
@@ -145,7 +120,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldReportStringLengthShrink()
         {
-            var diagnostics = Check(true,
+            var diagnostics = Check(
                 Alter("t", Column("name", "MODIFY", " type=\"String\" length=\"20\" nullable=\"true\"")));
 
             Assert.Contains(diagnostics, x => x.Code == "E054");
@@ -154,7 +129,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldReportDecimalIntegerDigitShrink()
         {
-            var diagnostics = Check(true,
+            var diagnostics = Check(
                 Alter("t", Column("amount", "MODIFY", " type=\"Decimal\" precision=\"20\" scale=\"8\" nullable=\"true\"")));
 
             Assert.Contains(diagnostics, x => x.Code == "E057");
@@ -163,7 +138,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldReportCharsetNarrowing()
         {
-            var diagnostics = Check(true,
+            var diagnostics = Check(
                 Alter("t", Column("code", "MODIFY", " type=\"String\" length=\"20\" charset=\"latin1\" nullable=\"true\"")));
 
             Assert.Contains(diagnostics, x => x.Code == "E058");
@@ -172,7 +147,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldReportAutoIncrementChange()
         {
-            var diagnostics = Check(true,
+            var diagnostics = Check(
                 Alter("t", Column("id", "MODIFY", " type=\"Int64\" primaryKey=\"true\" autoIncrement=\"false\" nullable=\"false\"")));
 
             Assert.Contains(diagnostics, x => x.Code == "E055");
@@ -181,7 +156,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldReportDataChangeWithoutWhere()
         {
-            var diagnostics = Check(true, Alter("t", "    <update set=\"name='x'\"/>\n"));
+            var diagnostics = Check(Alter("t", "    <update set=\"name='x'\"/>\n"));
 
             Assert.Contains(diagnostics, x => x.Code == "E056");
         }
@@ -189,7 +164,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldReportDataTargetColumnMissing()
         {
-            var diagnostics = Check(true, Alter("t", "    <update set=\"nope=1\" where=\"1=1\"/>\n"));
+            var diagnostics = Check(Alter("t", "    <update set=\"nope=1\" where=\"1=1\"/>\n"));
 
             Assert.Contains(diagnostics, x => x.Code == "E112");
         }
@@ -197,7 +172,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldWarnNotNullColumnWithoutDefault()
         {
-            var diagnostics = Check(true, Alter("t", Column("flag", "ADD", " type=\"Int32\" nullable=\"false\"")));
+            var diagnostics = Check(Alter("t", Column("flag", "ADD", " type=\"Int32\" nullable=\"false\"")));
 
             Assert.Contains(diagnostics, x => x.Code == "W034");
         }
@@ -205,7 +180,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldWarnTextToBoundedString()
         {
-            var diagnostics = Check(true,
+            var diagnostics = Check(
                 Alter("t", Column("note", "MODIFY", " type=\"String\" length=\"100\" nullable=\"true\"")));
 
             Assert.Contains(diagnostics, x => x.Code == "W035");
@@ -214,7 +189,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldWarnRename()
         {
-            var diagnostics = Check(true,
+            var diagnostics = Check(
                 Alter("t", Column("name2", "RENAME", " renamedFrom=\"name\"")));
 
             Assert.Contains(diagnostics, x => x.Code == "W036");
@@ -223,7 +198,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldWarnTypeFamilyChange()
         {
-            var diagnostics = Check(true,
+            var diagnostics = Check(
                 Alter("t", Column("name", "MODIFY", " type=\"Int32\" nullable=\"true\"")));
 
             Assert.Contains(diagnostics, x => x.Code == "W037");
@@ -232,7 +207,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldWarnCollationChange()
         {
-            var diagnostics = Check(true,
+            var diagnostics = Check(
                 Alter("t", Column("name", "MODIFY", " type=\"String\" length=\"50\" collate=\"utf8mb4_bin\" nullable=\"true\"")));
 
             Assert.Contains(diagnostics, x => x.Code == "W038");
@@ -241,7 +216,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldWarnDestructiveRawSql()
         {
-            var diagnostics = Check(true, "  <rawSql name=\"t\">TRUNCATE TABLE t;</rawSql>");
+            var diagnostics = Check("  <rawSql name=\"t\">TRUNCATE TABLE t;</rawSql>");
 
             Assert.Contains(diagnostics, x => x.Code == "W039");
         }
@@ -249,7 +224,7 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldWarnImplicitDecimalPrecision()
         {
-            var diagnostics = Check(true,
+            var diagnostics = Check(
                 Alter("t", Column("amount", "MODIFY", " type=\"Decimal\" nullable=\"true\"")));
 
             Assert.Contains(diagnostics, x => x.Code == "W040");
@@ -258,14 +233,14 @@ namespace DbChronicle.Tests
         [Fact]
         public void Check_ShouldNotReportSafeWidening()
         {
-            var diagnostics = Check(true,
+            var diagnostics = Check(
                 Alter("t", Column("name", "MODIFY", " type=\"String\" length=\"100\" nullable=\"true\"")));
 
             Assert.DoesNotContain(diagnostics, x => x.Severity == DbChronicle.Common.Enums.DiagnosticSeverity.Error);
             Assert.DoesNotContain(diagnostics, x => x.Code == "E054");
         }
 
-        private static IReadOnlyList<CompileDiagnostic> Check(bool strictReferenceCheck, params string[] bodies)
+        private static IReadOnlyList<CompileDiagnostic> Check(params string[] bodies)
         {
             var directory = TestSupport.CreateMigrationsDirectory();
             TestSupport.WriteUnit(directory, "00000000_000000_baseline", Baseline);
@@ -277,7 +252,7 @@ namespace DbChronicle.Tests
             var config = TestSupport.CreateConfig(true);
             config.Paths.Migrations = directory;
             var units = new ChangeUnitLoader(config).LoadAll();
-            return new ChangeChecker(strictReferenceCheck).Check(units);
+            return new ChangeChecker().Check(units);
         }
 
         private static string Alter(string table, string children)

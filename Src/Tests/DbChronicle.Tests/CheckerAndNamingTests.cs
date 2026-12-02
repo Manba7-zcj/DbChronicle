@@ -37,12 +37,16 @@ namespace DbChronicle.Tests
         [Fact]
         public void Checker_ShouldReportDropOfUnknownColumn()
         {
+            var create = TestSupport.ParseSingle(
+                "  <table name=\"t\" action=\"CREATE\">\n"
+                + "    <column name=\"id\" action=\"ADD\" type=\"Int64\" primaryKey=\"true\" nullable=\"false\"/>\n"
+                + "  </table>");
             var unit = TestSupport.ParseSingle(
                 "  <table name=\"t\" action=\"ALTER\">\n"
                 + "    <column name=\"nope\" action=\"DROP\"/>\n"
                 + "  </table>");
 
-            var diagnostics = new ChangeChecker().Check(new[] { unit });
+            var diagnostics = new ChangeChecker().Check(new[] { create, unit });
 
             Assert.Contains(diagnostics, x => x.Message.Contains("DROP 不存在的列"));
         }

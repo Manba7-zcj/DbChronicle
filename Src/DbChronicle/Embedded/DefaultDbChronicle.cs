@@ -8,6 +8,7 @@ using System;
 using DbChronicle.Common.Enums;
 using DbChronicle.Compilation.Checks;
 using DbChronicle.Configuration;
+using DbChronicle.Diagnostics;
 using DbChronicle.Execution;
 using DbChronicle.Migrations.Executor;
 using DbChronicle.Migrations.State;
@@ -109,7 +110,8 @@ namespace DbChronicle.Embedded
             if (chainErrors.Count > 0)
             {
                 throw new ChainValidationException(
-                    "编译失败：" + string.Join("；", chainErrors.Select(x => x.ToString())), chainDiagnostics, 1);
+                    "编译失败（变更链校验未通过）：" + DiagnosticSummary.Describe(chainDiagnostics),
+                    chainDiagnostics, DbChronicle.Diagnostics.ExitCodes.ChainInvalid);
             }
 
             if (_options.Log != null)

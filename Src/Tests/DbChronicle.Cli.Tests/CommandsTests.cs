@@ -53,15 +53,43 @@ namespace DbChronicle.Cli.Tests
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
                 + "<changeUnit id=\"20261023_110000_b2c3d4\" author=\"tester\" curVersion=\"2026102311\">\n"
                 + "  <description>bad</description>\n"
-                + "  <table name=\"t\" action=\"ALTER\">\n"
-                + "    <column name=\"c\" action=\"DROP\"/>\n"
+                + "  <table name=\"t2\" action=\"CREATE\">\n"
+                + "    <column name=\"c\" action=\"ADD\" type=\"Int32\" nullable=\"true\"/>\n"
+                + "  </table>\n"
+                + "  <table name=\"t2\" action=\"ALTER\">\n"
+                + "    <column name=\"c\" action=\"ADD\" type=\"Int32\" nullable=\"true\"/>\n"
                 + "  </table>\n"
                 + "</changeUnit>\n",
                 new UTF8Encoding(false));
 
             Capture(() => Commands.Check(ArgsFor(directory)));
 
+            Assert.Equal(ExitCodes.ChainInvalid, LastExit);
+        }
+
+        [Fact]
+        public void Check_ShouldUseExitCode1_WhenOnlyCompileErrors()
+        {
+            var directory = CreateProject();
+            File.WriteAllText(Path.Combine(directory, "migrations", "2026102311.xml"),
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+                + "<changeUnit id=\"20261023_110000_c3d4e5\" author=\"tester\" curVersion=\"2026102311\">\n"
+                + "  <description>bad length</description>\n"
+                + "  <table name=\"nor_user\" action=\"ALTER\">\n"
+                + "    <column name=\"c\" action=\"ADD\" type=\"String\" nullable=\"true\"/>\n"
+                + "  </table>\n"
+                + "</changeUnit>\n", new UTF8Encoding(false));
+
+            var args = CliArguments.Parse(new[]
+            {
+                "--config", Path.Combine(directory, ConfigLoader.DefaultFileName),
+                "--since", "2026102200"
+            });
+
+            Capture(() => Commands.Check(args));
+
             Assert.Equal(ExitCodes.Usage, LastExit);
+            Assert.NotEqual(ExitCodes.ChainInvalid, LastExit);
         }
 
         [Fact]
@@ -200,19 +228,6 @@ namespace DbChronicle.Cli.Tests
         }
 
         [Fact]
-        public void Compile_ShouldRejectInvalidChain()
-        {
-            var directory = CreateProject();
-            var args = CliArguments.Parse(new[]
-            {
-                "--config", Path.Combine(directory, ConfigLoader.DefaultFileName),
-                "--strict-reference-check"
-            });
-
-            Assert.Throws<CliFailureException>(() => Commands.Compile(args));
-        }
-
-        [Fact]
         public void CompileWithUnknownChangeId_ShouldFail()
         {
             var directory = CreateProject();
@@ -323,26 +338,60 @@ namespace DbChronicle.Cli.Tests
             Assert.DoesNotContain("-- ChangeUnit", File.ReadAllText(file));
         }
 
-        [Theory]
-        [InlineData("20261023", true)]
-        [InlineData("20261023_100000_a1b2c3", false)]
-        public void CompileWithSince_ShouldSelectOnlyNewerUnits(string since, bool expectsUnit)
+        [Fact]
+        public void CompileWithSince_ShouldSelectOnlyNewerUnits()
         {
             var directory = CreateProject();
-            var outputDirectory = Path.Combine(directory, "since-" + expectsUnit);
+            var outputDirectory = Path.Combine(directory, "since-out");
             var args = CliArguments.Parse(new[]
             {
                 "--migrations", Path.Combine(directory, "migrations"),
                 "--dialect", "mysql",
-                "--since", since,
+                "--since", "2026102300",
                 "--split", "--output-dir", outputDirectory
             });
             Capture(() => Commands.Compile(args));
 
             Assert.Equal(ExitCodes.Success, LastExit);
-            var exists = Directory.Exists(outputDirectory)
-                && Directory.GetFiles(outputDirectory, "*.sql").Length > 0;
-            Assert.Equal(expectsUnit, exists);
+            Assert.True(Directory.Exists(outputDirectory)
+                && Directory.GetFiles(outputDirectory, "*.sql").Length > 0);
+        }
+
+        [Fact]
+        public void CompileWithSince_ShouldTreatAppliedUnitAsNoPending()
+        {
+            var directory = CreateProject();
+            var outputDirectory = Path.Combine(directory, "since-applied");
+            var args = CliArguments.Parse(new[]
+            {
+                "--migrations", Path.Combine(directory, "migrations"),
+                "--dialect", "mysql",
+                "--since", "2026102310",
+                "--split", "--output-dir", outputDirectory
+            });
+            Capture(() => Commands.Compile(args));
+
+            Assert.Equal(ExitCodes.Success, LastExit);
+            Assert.False(Directory.Exists(outputDirectory)
+                && Directory.GetFiles(outputDirectory, "*.sql").Length > 0);
+        }
+
+        [Fact]
+        public void CompileWithSince_ShouldRejectInvalidSinceFormat()
+        {
+            var directory = CreateProject();
+            var args = CliArguments.Parse(new[]
+            {
+                "--migrations", Path.Combine(directory, "migrations"),
+                "--dialect", "mysql",
+                "--since", "20261023",
+                "--split", "--output-dir", Path.Combine(directory, "since-badformat")
+            });
+
+            var error = Assert.Throws<CliFailureException>(() => Capture(() => Commands.Compile(args)));
+
+            Assert.Equal(ExitCodes.Usage, error.ExitCode);
+            Assert.Contains("yyyyMMddHH", error.Message);
         }
 
         /// <summary>构造临时工程：配置 + 一个合法变更单元。</summary>

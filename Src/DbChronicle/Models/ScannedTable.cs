@@ -11,6 +11,15 @@ namespace DbChronicle.Models
 
         public string Comment { get; set; }
 
+        public string Engine { get; set; }
+
+        public string Charset { get; set; }
+
+        public string Collation { get; set; }
+
+        public string RowFormat { get; set; }
+        public string Tablespace { get; set; }
+
         public List<ScannedColumn> Columns { get; } = new List<ScannedColumn>();
 
         public List<ScannedIndex> Indexes { get; } = new List<ScannedIndex>();
