@@ -160,7 +160,7 @@ namespace DbChronicle.Migrations.Executor
                         }
 
                         var model = compilerOptions.IncrementalModify
-                            ? new StructureModelBuilder().Build(ordered, unit.Id)
+                            ? new StructureModelBuilder(_config.Database.Dialect, _config.Database.Version).Build(ordered, unit.Id)
                             : null;
                         var compiler = new SchemaCompiler(dialect, compilerOptions, model);
                         var compiled = compiler.Compile(unit);
@@ -300,7 +300,7 @@ namespace DbChronicle.Migrations.Executor
                     }
 
                     var model = compilerOptions.IncrementalModify
-                        ? new StructureModelBuilder().Build(ordered, unit.Id)
+                        ? new StructureModelBuilder(_config.Database.Dialect, _config.Database.Version).Build(ordered, unit.Id)
                         : null;
                     var compiled = new SchemaCompiler(dialect, compilerOptions, model).Compile(unit);
                     if (compiled.HasErrors)
@@ -468,6 +468,16 @@ namespace DbChronicle.Migrations.Executor
                         }
                         catch (Exception ex)
                         {
+                            if (SqlErrorTolerance.IsDuplicateObject(ex))
+                            {
+                                options.WriteLog("警告：跳过已存在对象（表 " + group.Table + "）：" + ex.Message);
+                                store.RecordStatement(unit.Id, statement.Index, statement.Hash);
+                                completedStatements++;
+                                groupExecuted = true;
+                                inGroup++;
+                                continue;
+                            }
+
                             store.MarkFailure(unit.Id, statement.Index);
                             var failure = new StatementExecutionException(group.Table, statement.Index, inGroup,
                                 statement.Text, completedStatements, compiled.Statements.Count, ex);
@@ -592,6 +602,13 @@ namespace DbChronicle.Migrations.Executor
                             }
                             catch (Exception ex)
                             {
+                                if (SqlErrorTolerance.IsDuplicateObject(ex))
+                                {
+                                    options.WriteLog("警告：跳过已存在对象（表 " + group.Table + "）：" + ex.Message);
+                                    inGroup++;
+                                    continue;
+                                }
+
                                 throw new StatementExecutionException(group.Table, statement.Index, inGroup,
                                     statement.Text, completed.Count, compiled.Groups.Count, ex);
                             }

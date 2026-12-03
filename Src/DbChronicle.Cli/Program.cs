@@ -46,6 +46,8 @@ namespace DbChronicle.Cli
                             return Commands.Compile(arguments);
                         case "check":
                             return Commands.Check(arguments);
+                        case "preflight":
+                            return Commands.Preflight(arguments);
                         case "upgrade":
                         case "apply":
                             return Commands.Apply(arguments);
@@ -117,6 +119,7 @@ namespace DbChronicle.Cli
                 { "new", new[] { "description", "desc", "curVersion", "preVersion", "author" } },
                 { "compile", new[] { "output-dir", "out", "split", "all-dialects", "change-id", "pending", "emit", "pipe", "since" } },
                 { "check", new[] { "strict-warnings", "since" } },
+                { "preflight", new[] { "since", "host", "port", "user", "temp-database" } },
                 { "upgrade", new[] { "dry-run", "mark-applied", "restart", "continue-on-error", "check-drift", "backfill-logs" } },
                 { "apply", new[] { "dry-run", "mark-applied", "restart", "continue-on-error", "check-drift", "backfill-logs" } },
                 { "status", new[] { "release" } },
@@ -206,6 +209,9 @@ namespace DbChronicle.Cli
             Console.WriteLine("                        --emit pipe 不写任何文件，把结果按分隔符文本记录写到 stdout");
             Console.WriteLine("                        --pipe <name> 同上，但写到命名管道 \\\\.\\pipe\\<name>（仅 Windows）");
             Console.WriteLine("  check                 检测语义冲突（不连数据库，--strict-warnings）");
+            Console.WriteLine("  preflight             传连接信息时在临时库重演；不传时只输出种子迭代库 SQL（逐行）");
+            Console.WriteLine("                        （--since <yyyyMMddHH> / --host / --port / --user / --temp-database；");
+            Console.WriteLine("                        密码读 DBCHRONICLE_DB_PASSWORD；无连接参数即 seed-sql 模式）");
             Console.WriteLine("  upgrade               执行待应用的变更单元，写入状态与审计（别名 apply）");
             Console.WriteLine("                        （--dry-run / --restart / --check-drift /");
             Console.WriteLine("                        --continue-on-error / --mark-applied <id> / --backfill-logs）");

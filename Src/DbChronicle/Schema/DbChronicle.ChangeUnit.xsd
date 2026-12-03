@@ -880,6 +880,11 @@
         <xs:documentation>列清单，逗号分隔（也可用 columnRef 子节点）。</xs:documentation>
       </xs:annotation>
     </xs:attribute>
+    <xs:attribute name="length" type="xs:positiveInteger">
+      <xs:annotation>
+        <xs:documentation>单列前缀索引长度；MySQL 长 VARCHAR 超过键长上限时使用，其它方言忽略。</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
     <xs:attribute name="expression" type="NonEmptyString">
       <xs:annotation>
         <xs:documentation>表达式索引（方言支持时使用）。</xs:documentation>
@@ -917,6 +922,11 @@
     <xs:attribute name="columns" type="NonEmptyString">
       <xs:annotation>
         <xs:documentation>主键列清单，逗号分隔。</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="acknowledge" type="xs:boolean" default="false">
+      <xs:annotation>
+        <xs:documentation>显式确认删除或替换主键的破坏性影响；action=DROP/REPLACE 时置 true，该诊断由错误降级为警告。</xs:documentation>
       </xs:annotation>
     </xs:attribute>
   </xs:complexType>

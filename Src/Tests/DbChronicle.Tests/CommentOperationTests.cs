@@ -20,7 +20,8 @@ namespace DbChronicle.Tests
                 + "  </table>",
                 false), false, null);
 
-            Assert.Contains("COMMENT ON INDEX \"idx_a\" IS '索引说明';", result.Sql);
+            // PostgreSQL 索引名在 schema 内唯一，方言层统一加表名前缀（t_idx_a）
+            Assert.Contains("COMMENT ON INDEX \"t_idx_a\" IS '索引说明';", result.Sql);
             Assert.DoesNotContain(result.Diagnostics, x => x.Code == "W031");
         }
 

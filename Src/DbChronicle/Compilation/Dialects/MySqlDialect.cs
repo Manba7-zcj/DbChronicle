@@ -229,7 +229,16 @@ namespace DbChronicle.Compilation.Dialects
             }
             else
             {
-                stringBuilder.Append(JoinQuoted(operation.Columns));
+                if (operation.Length.HasValue && operation.Length.Value > 0 && operation.Columns.Count == 1)
+                {
+                    // MySQL 单列前缀索引：varchar(500) 在 utf8 下全列索引会超过 MyISAM 1000 字节上限
+                    stringBuilder.Append(Quote(operation.Columns[0]))
+                        .Append('(').Append(operation.Length.Value).Append(')');
+                }
+                else
+                {
+                    stringBuilder.Append(JoinQuoted(operation.Columns));
+                }
             }
             stringBuilder.Append(");");
             return stringBuilder.ToString();

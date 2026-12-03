@@ -55,7 +55,7 @@ namespace DbChronicle.Compilation.Checks
             string baseVersion = null)
         {
             var diagnostics = new List<CompileDiagnostic>();
-            CheckVersionChain(units, baseVersion, diagnostics);
+            CheckVersionChain(units, diagnostics);
             CheckLateSubmission(units, config, baseVersion, diagnostics);
             CheckManifests(units, config, diagnostics);
             return diagnostics;
@@ -241,8 +241,7 @@ namespace DbChronicle.Compilation.Checks
             }
         }
 
-        private static void CheckVersionChain(IReadOnlyList<ChangeUnit> units, string baseVersion,
-            List<CompileDiagnostic> diagnostics)
+        private static void CheckVersionChain(IReadOnlyList<ChangeUnit> units, List<CompileDiagnostic> diagnostics)
         {
             var ordered = units
                 .OrderBy(x => x.CurVersion ?? "", StringComparer.OrdinalIgnoreCase)
@@ -259,22 +258,7 @@ namespace DbChronicle.Compilation.Checks
                 return;
             }
 
-            var baseValue = (baseVersion ?? "").Trim();
-            var hasBase = !string.IsNullOrEmpty(baseValue);
-            var lowVersionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (hasBase)
-            {
-                foreach (var unit in ordered)
-                {
-                    if (!unit.IsBaseline && !string.IsNullOrEmpty(unit.CurVersion)
-                        && string.CompareOrdinal(unit.CurVersion, baseValue) <= 0)
-                    {
-                        lowVersionIds.Add(unit.Id);
-                    }
-                }
-            }
-
-            var previousVersion = baseline != null ? baselineVersion : (hasBase ? baseValue : "");
+            var previousVersion = baseline == null ? "" : baselineVersion;
             var previousUnit = baseline == null ? "" : baseline.Id;
             var seenVersions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < pending.Count; i++)
@@ -300,25 +284,12 @@ namespace DbChronicle.Compilation.Checks
                     && !string.IsNullOrEmpty(previousVersion)
                     && !string.Equals(unit.PreVersion, previousVersion, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (lowVersionIds.Contains(previousUnit))
-                    {
-                        diagnostics.Add(Error(DiagnosticCodes.VersionChainMismatch, previousUnit, null,
-                            "变更单元版本 " + previousVersion + " 低于当前数据库版本 " + baseValue
-                            + "，却出现在更新目录中并挡在单元 " + unit.Id + " 前面：后者声明 preVersion="
-                            + unit.PreVersion + "，实际应接 " + previousVersion
-                            + "；请移出该低版本单元，或改用新的 curVersion 并同步修正后续单元"));
-                    }
-                    else
-                    {
-                        var expected = baseline != null && i == 0
-                            ? "种子库 " + previousUnit + " 的版本 " + previousVersion
-                            : (string.IsNullOrEmpty(previousUnit)
-                                ? "当前数据库版本 " + baseValue
-                                : "前一个变更单元 " + previousUnit + " 的 curVersion " + previousVersion);
-                        diagnostics.Add(Error(DiagnosticCodes.VersionChainMismatch, unit.Id, null,
-                            "preVersion 与升级链不连续：本单元声明 " + unit.PreVersion + "，应为" + expected
-                            + "；请按版本号顺序补齐或修正 preVersion"));
-                    }
+                    var expected = baseline != null && i == 0
+                        ? "种子库 " + previousUnit + " 的版本 " + previousVersion
+                        : "前一个变更单元 " + previousUnit + " 的 curVersion " + previousVersion;
+                    diagnostics.Add(Error(DiagnosticCodes.VersionChainMismatch, unit.Id, null,
+                        "preVersion 与升级链不连续：本单元声明 " + unit.PreVersion + "，应为" + expected
+                        + "；请按版本号顺序补齐或修正 preVersion"));
                 }
 
                 previousVersion = unit.CurVersion;

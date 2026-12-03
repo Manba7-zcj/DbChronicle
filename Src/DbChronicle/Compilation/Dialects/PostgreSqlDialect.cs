@@ -90,9 +90,33 @@ namespace DbChronicle.Compilation.Dialects
             return "COMMENT ON TABLE " + Quote(operation.Table) + " IS " + ((operation.Comment == null) ? "NULL" : ("'" + EscapeString(operation.Comment) + "'")) + ";";
         }
 
+        /// <summary>
+        /// PostgreSQL 索引名在 schema 内唯一，统一加表名前缀避免跨表重名；
+        /// 已带前缀（如基线反向导出的名字）时原样返回，避免重复前缀。
+        /// </summary>
+        private static string IndexIdentifier(string table, string name)
+        {
+            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(table))
+            {
+                return name;
+            }
+
+            if (name.StartsWith(table + "_", StringComparison.OrdinalIgnoreCase))
+            {
+                return name;
+            }
+
+            return table + "_" + name;
+        }
+
+        private static string IndexIdentifier(IndexOperation operation)
+        {
+            return IndexIdentifier(operation.Table, operation.Name);
+        }
+
         public override string CommentIndex(IndexOperation operation)
         {
-            return "COMMENT ON INDEX " + Quote(operation.Name) + " IS " + ((operation.Comment == null) ? "NULL" : ("'" + EscapeString(operation.Comment) + "'")) + ";";
+            return "COMMENT ON INDEX " + Quote(IndexIdentifier(operation)) + " IS " + ((operation.Comment == null) ? "NULL" : ("'" + EscapeString(operation.Comment) + "'")) + ";";
         }
 
         public override string Sequence(SequenceOperation operation)
@@ -314,8 +338,8 @@ namespace DbChronicle.Compilation.Dialects
         {
             WarnIndexTypeUnsupported(operation);
             StringBuilder stringBuilder = new StringBuilder();
-            stringBuilder.Append("CREATE ").Append(operation.Unique ? "UNIQUE " : "").Append("INDEX ")
-                .Append(Quote(operation.Name))
+            stringBuilder.Append("CREATE ").Append(operation.Unique ? "UNIQUE " : "").Append("INDEX IF NOT EXISTS ")
+                .Append(Quote(IndexIdentifier(operation)))
                 .Append(" ON ")
                 .Append(Quote(operation.Table))
                 .Append(" (");
@@ -338,13 +362,16 @@ namespace DbChronicle.Compilation.Dialects
 
         public override string DropIndex(IndexOperation operation)
         {
-            return "DROP INDEX IF EXISTS " + Quote(operation.Name) + ";";
+            return "DROP INDEX IF EXISTS " + Quote(IndexIdentifier(operation)) + ";";
         }
 
         public override string RenameIndex(IndexOperation operation)
         {
-            string identifier = (string.IsNullOrEmpty(operation.NewName) ? operation.Name : operation.NewName);
-            return "ALTER INDEX " + Quote(operation.Name) + " RENAME TO " + Quote(identifier) + ";";
+            var current = IndexIdentifier(operation);
+            var target = string.IsNullOrEmpty(operation.NewName)
+                ? current
+                : IndexIdentifier(operation.Table, operation.NewName);
+            return "ALTER INDEX " + Quote(current) + " RENAME TO " + Quote(target) + ";";
         }
 
         public override string AddForeignKey(ForeignKeyOperation operation)

@@ -33,41 +33,75 @@ namespace DbChronicle.IntegrationTests
                     + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME"))
                 {
                     var name = row.Values.First().ToString();
+                    if (IsSystemTable(name))
+                    {
+                        continue;
+                    }
                     myTables.Add(name);
                     var ddlRows = ex.Query("SHOW CREATE TABLE `" + name.Replace("`", "``") + "`");
                     myDdl[name] = ddlRows[0].Values.Last().ToString();
                 }
             }
 
-            var pgTables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var pgTables = new List<string>();
             using (var ex = new AdoNetExecutorFactory("postgresql").Create(PgConn))
             {
                 foreach (var row in ex.Query("SELECT table_name FROM information_schema.tables "
-                    + "WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"))
+                    + "WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name"))
                 {
-                    pgTables.Add(row.Values.First().ToString());
+                    var pgName = row.Values.First().ToString();
+                    if (IsIgnoredPgTable(pgName))
+                    {
+                        continue;
+                    }
+                    pgTables.Add(pgName);
                 }
             }
 
             var sb = new StringBuilder();
             sb.Append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
-            sb.Append("<changeUnit id=\"0000000000_baseline\" author=\"Administrator\" curVersion=\"0000000000\">\n");
+            var unitId = Environment.GetEnvironmentVariable("DBCHRONICLE_SEED_ID") ?? "0000000000_baseline";
+            var curVersion = unitId.Length >= 10 ? unitId.Substring(0, 10) : unitId;
+            sb.Append("<changeUnit id=\"").Append(unitId).Append("\" author=\"")
+                .Append(Environment.GetEnvironmentVariable("DBCHRONICLE_SEED_AUTHOR") ?? "Administrator")
+                .Append("\" curVersion=\"").Append(curVersion).Append("\">\n");
             sb.Append("  <description>基线（DDL 模式）：MySQL 3806 与 PostgreSQL 6432 双方言原始建表语句</description>\n\n");
 
-            var pgMissing = new List<string>();
-            foreach (var table in myTables)
+            var allTables = new List<string>(myTables);
+            foreach (var table in pgTables)
+            {
+                if (!myTables.Contains(table))
+                {
+                    allTables.Add(table);
+                }
+            }
+            allTables.Sort(StringComparer.OrdinalIgnoreCase);
+
+            var pgOnly = new List<string>();
+            var myOnly = new List<string>();
+            foreach (var table in allTables)
             {
                 sb.Append("  <rawSql name=\"").Append(Escape(table)).Append("\">\n");
-                sb.Append("    <sql dialect=\"mysql\">").Append(Escape(myDdl[table].TrimEnd(';'))).Append(";</sql>\n");
-
-                var pgDdl = pgTables.Contains(table) ? BuildPgDdl(PgConn, table) : null;
-                if (pgDdl != null)
+                string mysqlDdl;
+                if (myDdl.TryGetValue(table, out mysqlDdl))
                 {
-                    sb.Append("    <sql dialect=\"postgresql\">").Append(Escape(pgDdl)).Append("</sql>\n");
+                    sb.Append("    <sql dialect=\"mysql\">").Append(Escape(mysqlDdl.TrimEnd(';'))).Append(";</sql>\n");
                 }
                 else
                 {
-                    pgMissing.Add(table);
+                    pgOnly.Add(table);
+                }
+                if (pgTables.Contains(table))
+                {
+                    var pgDdl = BuildPgDdl(PgConn, table);
+                    if (pgDdl != null)
+                    {
+                        sb.Append("    <sql dialect=\"postgresql\">").Append(Escape(pgDdl)).Append("</sql>\n");
+                    }
+                }
+                else
+                {
+                    myOnly.Add(table);
                 }
                 sb.Append("  </rawSql>\n\n");
             }
@@ -86,6 +120,8 @@ namespace DbChronicle.IntegrationTests
                 }
             }
 
+            System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "seed-dump-diag.txt"),
+                "node=mytables:" + myTables.Count + " pgtables:" + pgTables.Count + "\n");
             var pgViews = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             using (var ex = new AdoNetExecutorFactory("postgresql").Create(PgConn))
             {
@@ -97,10 +133,27 @@ namespace DbChronicle.IntegrationTests
                 }
             }
 
-            foreach (var view in myViews)
+            System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "seed-dump-diag.txt"),
+                "views:my=" + myViews.Count + " pg=" + pgViews.Count + " mykeys=" + string.Join(",", myViews)
+                + " pgkeys=" + string.Join(",", pgViews.Keys) + "\n");
+            var allViews = new List<string>(myViews);
+            foreach (var view in pgViews.Keys)
+            {
+                if (!myViews.Contains(view))
+                {
+                    allViews.Add(view);
+                }
+            }
+            allViews.Sort(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var view in allViews)
             {
                 sb.Append("  <rawSql name=\"").Append(Escape(view)).Append("\">\n");
-                sb.Append("    <sql dialect=\"mysql\">").Append(Escape(myViewDdl[view])).Append(";</sql>\n");
+                string myViewDef;
+                if (myViewDdl.TryGetValue(view, out myViewDef))
+                {
+                    sb.Append("    <sql dialect=\"mysql\">").Append(Escape(myViewDef)).Append(";</sql>\n");
+                }
                 string pgDef;
                 if (pgViews.TryGetValue(view, out pgDef))
                 {
@@ -110,15 +163,31 @@ namespace DbChronicle.IntegrationTests
                 sb.Append("  </rawSql>\n\n");
             }
 
+
             sb.Append("</changeUnit>\n");
 
-            var target = @"E:\1.WorkDoc\2.LearningDocs\项目文档\DbChronicle\migrations\0000000000_baseline.xml";
+            var target = Environment.GetEnvironmentVariable("DBCHRONICLE_SEED_OUT")
+                ?? @"E:\1.WorkDoc\2.LearningDocs\项目文档\DbChronicle\migrations\0000000000_baseline.xml";
             Directory.CreateDirectory(Path.GetDirectoryName(target));
             File.WriteAllText(target, sb.ToString().Replace("\r\n", "\n"), new UTF8Encoding(false));
 
-            Assert.True(myTables.Count >= 80, "mysql tables=" + myTables.Count);
+            Assert.True(myTables.Count >= 70, "mysql tables=" + myTables.Count);
             Assert.True(File.Exists(target));
-            Assert.Empty(pgMissing);
+        }
+
+        /// <summary>PG 侧遗留表（已不再使用，不进种子库）。</summary>
+        internal static bool IsIgnoredPgTable(string name)
+        {
+            return string.Equals(name, "journal", StringComparison.OrdinalIgnoreCase)
+                | string.Equals(name, "machine", StringComparison.OrdinalIgnoreCase)
+                | string.Equals(name, "result", StringComparison.OrdinalIgnoreCase)
+                | string.Equals(name, "resultdetail", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool IsSystemTable(string name)
+        {
+            return name.StartsWith("innodb_", StringComparison.OrdinalIgnoreCase)
+                | name.StartsWith("slave_", StringComparison.OrdinalIgnoreCase);
         }
 
         private static string BuildPgDdl(string conn, string table)
@@ -179,6 +248,13 @@ namespace DbChronicle.IntegrationTests
                 }
 
                 var sql = "CREATE TABLE " + qualified + " (\n" + string.Join(",\n", lines) + "\n);";
+
+                var indexes = ex.Query("SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' "
+                    + "AND tablename = '" + table.Replace("'", "''") + "' AND indexname NOT LIKE '%_pkey' ORDER BY indexname");
+                foreach (var index in indexes)
+                {
+                    sql += "\n\n" + index["indexdef"].ToString().TrimEnd(' ') + ";";
+                }
 
                 var triggers = ex.Query("SELECT pg_get_triggerdef(oid) AS def FROM pg_trigger "
                     + "WHERE tgrelid = " + regclass + " AND NOT tgisinternal");

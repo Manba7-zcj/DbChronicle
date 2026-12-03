@@ -15,6 +15,8 @@ namespace DbChronicle.Models
 
         public string Version { get; }
         public System.Collections.Generic.HashSet<string> Routines { get; } = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        public System.Collections.Generic.List<TriggerDefinition> Triggers { get; } = new System.Collections.Generic.List<TriggerDefinition>();
         public bool HasRoutine(string name)
         {
             return !string.IsNullOrEmpty(name) && Routines.Contains(name);

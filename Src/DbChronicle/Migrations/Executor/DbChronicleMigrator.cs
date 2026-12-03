@@ -59,7 +59,9 @@ namespace DbChronicle.Migrations.Executor
 
             var dialect = DialectFactory.Create(config.Database.Dialect, config.Database.Version,
                 new DialectContext { IncrementalModify = options.IncrementalModify });
-            var model = options.IncrementalModify ? new StructureModelBuilder().Build(units, unit.Id) : null;
+            var model = options.IncrementalModify
+                ? new StructureModelBuilder(config.Database.Dialect, config.Database.Version).Build(units, unit.Id)
+                : null;
 
             return new SchemaCompiler(dialect, options, model).Compile(unit);
         }

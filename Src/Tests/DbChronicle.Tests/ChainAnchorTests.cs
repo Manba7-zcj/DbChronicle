@@ -119,19 +119,19 @@ namespace DbChronicle.Tests
         }
 
         [Fact]
-        public void Chain_ShouldLocateLateLowVersionUnit_AsRootCause()
+        public void Chain_ShouldBeIndependentOfBaseVersion()
         {
             var config = CreateConfig(out var directory);
             WriteUnit(directory, "20261102_100000_prev01", "2026110214", "", Alter("nor_smpinfo", "c1"));
             WriteUnit(directory, "20261112_080000_late01", "2026111208", "2026110214", Alter("nor_smpinfo", "c2"));
-            WriteUnit(directory, "20261112_090000_next01", "2026111209", "2026110214", Alter("nor_smpinfo", "c3"));
+            WriteUnit(directory, "20261112_090000_next01", "2026111209", "2026111208", Alter("nor_smpinfo", "c3"));
 
-            var diagnostics = ChainValidator.Validate(Load(config), config, "2026111209");
+            var units = Load(config);
+            var withBase = ChainValidator.Validate(units, config, "2026111209");
+            var withoutBase = ChainValidator.Validate(units, config);
 
-            var mismatch = diagnostics.Single(x => x.Code == "E129");
-            Assert.Equal("20261112_080000_late01", mismatch.ChangeId);
-            Assert.Contains("低于当前数据库版本 2026111209", mismatch.Message);
-            Assert.Contains("挡在单元 20261112_090000_next01 前面", mismatch.Message);
+            Assert.DoesNotContain(withBase, x => x.Severity == DiagnosticSeverity.Error);
+            Assert.DoesNotContain(withoutBase, x => x.Severity == DiagnosticSeverity.Error);
         }
 
         [Fact]

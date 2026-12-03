@@ -34,7 +34,12 @@ namespace DbChronicle.IntegrationTests
                 foreach (var row in ex.Query("SELECT TABLE_NAME FROM information_schema.TABLES "
                     + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME"))
                 {
-                    myTables.Add(row.Values.First().ToString());
+                    var myName = row.Values.First().ToString();
+                    if (SeedDdlDumpTests.IsSystemTable(myName))
+                    {
+                        continue;
+                    }
+                    myTables.Add(myName);
                 }
             }
 
@@ -44,7 +49,12 @@ namespace DbChronicle.IntegrationTests
                 foreach (var row in ex.Query("SELECT table_name FROM information_schema.tables "
                     + "WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name"))
                 {
-                    pgTables.Add(row.Values.First().ToString());
+                    var pgName = row.Values.First().ToString();
+                    if (SeedDdlDumpTests.IsIgnoredPgTable(pgName))
+                    {
+                        continue;
+                    }
+                    pgTables.Add(pgName);
                 }
             }
 
@@ -61,9 +71,7 @@ namespace DbChronicle.IntegrationTests
             Assert.True(seedPg.Count >= pgTables.Count, "seed pg nodes=" + seedPg.Count);
             Assert.Empty(myTables.Where(t => !seedMy.Contains(t)));
             Assert.Empty(pgTables.Where(t => !seedPg.Contains(t)));
-            Assert.Equal(
-                new HashSet<string>(myTables, StringComparer.OrdinalIgnoreCase),
-                new HashSet<string>(pgTables, StringComparer.OrdinalIgnoreCase));
+            // 两库表集合可能不对称（单边表只输出对应方言节点），此处只守护"全覆盖"。
         }
     }
 }

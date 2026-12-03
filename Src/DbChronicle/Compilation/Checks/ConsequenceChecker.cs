@@ -80,8 +80,17 @@ namespace DbChronicle.Compilation.Checks
             {
                 if (primaryKey.Action == ObjectAction.Drop || primaryKey.Action == ObjectAction.Replace)
                 {
-                    Error(diagnostics, DiagnosticCodes.PrimaryKeyOrAutoIncrementChanged, unit.Id, operation.Table, null,
-                        "删除或替换主键：行唯一性约束与未来主键分配都会改变，需人工确认并备份");
+                    var message = "删除或替换主键：行唯一性约束与未来主键分配都会改变，需人工确认并备份";
+                    if (primaryKey.Acknowledge)
+                    {
+                        Warn(diagnostics, DiagnosticCodes.PrimaryKeyOrAutoIncrementChanged, unit.Id, operation.Table, null,
+                            message + "（已通过 acknowledge=\"true\" 确认）");
+                    }
+                    else
+                    {
+                        Error(diagnostics, DiagnosticCodes.PrimaryKeyOrAutoIncrementChanged, unit.Id, operation.Table, null,
+                            message);
+                    }
                 }
 
                 if (primaryKey.Action == ObjectAction.Add || primaryKey.Action == ObjectAction.Replace)

@@ -273,6 +273,10 @@ namespace DbChronicle.Compilation.Compiler
                             buffer.Append(dollarTag);
                             index += dollarTag.Length;
                             state = SqlScanState.Normal;
+                            if (supportsDollarQuote && IsStatementStartKeyword(PeekWord(text, index)))
+                            {
+                                FlushBatch(buffer, result, 1);
+                            }
                             continue;
                         }
 
@@ -403,6 +407,35 @@ namespace DbChronicle.Compilation.Compiler
         {
             var i = quoteIndex - 1;
             return i >= 0 && (text[i] == 'E' || text[i] == 'e');
+        }
+
+        private static bool IsStatementStartKeyword(string word)
+        {
+            if (string.IsNullOrEmpty(word))
+            {
+                return false;
+            }
+
+            switch (word.ToUpperInvariant())
+            {
+                case "CREATE":
+                case "ALTER":
+                case "DROP":
+                case "INSERT":
+                case "UPDATE":
+                case "DELETE":
+                case "TRUNCATE":
+                case "SELECT":
+                case "WITH":
+                case "GRANT":
+                case "REVOKE":
+                case "COMMENT":
+                case "DO":
+                case "CALL":
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         private static string PeekWord(string text, int index)

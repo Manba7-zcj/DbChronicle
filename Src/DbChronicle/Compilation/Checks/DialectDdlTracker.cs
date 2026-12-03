@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 
 using DbChronicle.Common.Enums;
+using DbChronicle.Compilation.Dialects;
 using DbChronicle.Diagnostics;
 using DbChronicle.Models;
 using DbChronicle.Models.Operations;
@@ -115,7 +116,8 @@ namespace DbChronicle.Compilation.Checks
         public string ReadWordValue()
         {
             var token = Peek();
-            if (token.Kind == DdlTokenKind.Name || token.Kind == DdlTokenKind.Number)
+            if (token.Kind == DdlTokenKind.Name || token.Kind == DdlTokenKind.Number
+                || token.Kind == DdlTokenKind.Literal)
             {
                 _pos++;
                 return token.Value ?? token.Text;
@@ -382,7 +384,7 @@ namespace DbChronicle.Compilation.Checks
         private static readonly HashSet<string> TableOptionHeads = new HashSet<string>(
             new[]
             {
-                "ENGINE", "DEFAULT", "CHARSET", "CHARACTER", "COLLATE", "ROW_FORMAT", "AUTO_INCREMENT"
+                "ENGINE", "DEFAULT", "CHARSET", "CHARACTER", "COLLATE", "ROW_FORMAT", "AUTO_INCREMENT", "COMMENT"
             }, StringComparer.OrdinalIgnoreCase);
 
         private static readonly HashSet<string> OtherTableOptions = new HashSet<string>(
@@ -396,7 +398,7 @@ namespace DbChronicle.Compilation.Checks
         private static readonly HashSet<string> KnownIgnoredClauses = new HashSet<string>(
             new[]
             {
-                "CONVERT", "WITH", "ALGORITHM", "LOCK", "ORDER", "COMMENT", "DISABLE", "ENABLE", "VALIDATE",
+                "CONVERT", "WITH", "ALGORITHM", "LOCK", "ORDER", "DISABLE", "ENABLE", "VALIDATE",
                 "FORCE", "OWNER", "TABLESPACE"
             }, StringComparer.OrdinalIgnoreCase);
 
@@ -460,7 +462,7 @@ namespace DbChronicle.Compilation.Checks
 
             if (string.Equals(word, "CREATE", StringComparison.OrdinalIgnoreCase))
             {
-                ApplyCreate(model, operation, changeId, s, sink);
+                ApplyCreate(model, operation, changeId, s, statement, sink);
                 return;
             }
 
@@ -473,6 +475,12 @@ namespace DbChronicle.Compilation.Checks
             if (string.Equals(word, "RENAME", StringComparison.OrdinalIgnoreCase))
             {
                 ApplyRenameTable(model, operation, changeId, s, sink);
+                return;
+            }
+
+            if (string.Equals(word, "COMMENT", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyComment(model, s);
                 return;
             }
 
@@ -549,7 +557,19 @@ WarnUnresolved(operation, changeId, Render(statement), sink);
                 {
                     return false;
                 }
-                state.Columns.Add(name);
+                var definitionTokens = new List<DdlToken>
+                {
+                    new DdlToken { Kind = DdlTokenKind.Name, Value = name, Text = name }
+                };
+                foreach (var token in c.Rest())
+                {
+                    if (token.Kind == DdlTokenKind.Symbol && token.Text == ",")
+                    {
+                        break;
+                    }
+                    definitionTokens.Add(token);
+                }
+                state.SetColumn(ParseColumnDefinition(definitionTokens, model.Dialect));
                 return true;
             }
 
@@ -563,9 +583,72 @@ WarnUnresolved(operation, changeId, Render(statement), sink);
                     {
                         return false;
                     }
-                    state.Columns.Remove(name);
+                    state.RemoveColumn(name);
                     return true;
                 }
+
+                if (c.TakeWord("PRIMARY"))
+                {
+                    c.TakeWord("KEY");
+                    foreach (var primaryColumn in state.PrimaryKeyColumns)
+                    {
+                        ColumnDefinition definition;
+                        if (state.ColumnDefinitions.TryGetValue(primaryColumn, out definition))
+                        {
+                            definition.PrimaryKey = false;
+                        }
+                    }
+                    state.PrimaryKeyColumns.Clear();
+                    return true;
+                }
+
+                if (c.TakeWord("INDEX") || c.TakeWord("KEY"))
+                {
+                    var name = c.ReadName();
+                    if (name == null)
+                    {
+                        return false;
+                    }
+                    state.Indexes.RemoveAll(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+                    return true;
+                }
+
+                if (c.TakeWord("FOREIGN"))
+                {
+                    c.TakeWord("KEY");
+                    var name = c.ReadName();
+                    if (name == null)
+                    {
+                        return false;
+                    }
+                    state.ForeignKeys.RemoveAll(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+                    return true;
+                }
+
+                if (c.TakeWord("CHECK"))
+                {
+                    var name = c.ReadName();
+                    if (name == null)
+                    {
+                        return false;
+                    }
+                    state.CheckConstraints.RemoveAll(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+                    return true;
+                }
+
+                if (c.TakeWord("CONSTRAINT"))
+                {
+                    var name = c.ReadName();
+                    if (name == null)
+                    {
+                        return false;
+                    }
+                    state.ForeignKeys.RemoveAll(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+                    state.CheckConstraints.RemoveAll(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+                    state.Indexes.RemoveAll(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+                    return true;
+                }
+
                 return c.IsWordIn(DropNonColumnTargets);
             }
 
@@ -579,11 +662,8 @@ WarnUnresolved(operation, changeId, Render(statement), sink);
                 {
                     return false;
                 }
-                if (!string.Equals(oldName, newName, StringComparison.OrdinalIgnoreCase))
-                {
-                    state.Columns.Remove(oldName);
-                    state.Columns.Add(newName);
-                }
+                state.RemoveColumn(oldName);
+                state.SetColumn(ParseColumnDefinition(CollectColumnTokens(newName, c), model.Dialect));
                 return true;
             }
 
@@ -591,7 +671,13 @@ WarnUnresolved(operation, changeId, Render(statement), sink);
             {
                 c.Next();
                 c.TakeWord("COLUMN");
-                return c.ReadName() != null;
+                var name = c.ReadName();
+                if (name == null)
+                {
+                    return false;
+                }
+                state.SetColumn(ParseColumnDefinition(CollectColumnTokens(name, c), model.Dialect));
+                return true;
             }
 
             if (string.Equals(word, "RENAME", StringComparison.OrdinalIgnoreCase))
@@ -609,8 +695,7 @@ WarnUnresolved(operation, changeId, Render(statement), sink);
                     {
                         return false;
                     }
-                    state.Columns.Remove(oldName);
-                    state.Columns.Add(newName);
+                    RenameColumnState(state, oldName, newName);
                     return true;
                 }
                 if (c.IsWord("INDEX") || c.IsWord("KEY"))
@@ -758,6 +843,19 @@ WarnUnresolved(operation, changeId, Render(statement), sink);
                     return false;
                 }
 
+                if (string.Equals(word, "COMMENT", StringComparison.OrdinalIgnoreCase))
+                {
+                    c.Next();
+                    c.TakeSymbol("=");
+                    var comment = c.ReadWordValue();
+                    if (comment == null)
+                    {
+                        return false;
+                    }
+                    state.Comment = comment;
+                    continue;
+                }
+
                 if (OtherTableOptions.Contains(word))
                 {
                     c.Next();
@@ -810,7 +908,7 @@ WarnUnresolved(operation, changeId, Render(statement), sink);
         }
 
         private static void ApplyCreate(DialectDdlModel model, RawSqlOperation operation, string changeId,
-            DdlTokenStream s, List<CompileDiagnostic> sink)
+            DdlTokenStream s, List<DdlToken> statement, List<CompileDiagnostic> sink)
         {
             s.Next();
             if (s.TakeWord("OR"))
@@ -822,6 +920,41 @@ WarnUnresolved(operation, changeId, Render(statement), sink);
             if (!s.IsWord("TABLE"))
             {
                 var keyword = s.Peek().Kind == DdlTokenKind.Name ? s.Peek().Value : "";
+                if (string.Equals(keyword, "CONSTRAINT", StringComparison.OrdinalIgnoreCase))
+                {
+                    s.Next();
+                    keyword = s.Peek().Kind == DdlTokenKind.Name ? s.Peek().Value : "";
+                }
+                if (string.Equals(keyword, "TRIGGER", StringComparison.OrdinalIgnoreCase))
+                {
+                    s.Next();
+                    s.TakeWord("IF");
+                    s.TakeWord("NOT");
+                    s.TakeWord("EXISTS");
+                    var triggerName = s.ReadName();
+                    var targetTable = "";
+                    while (s.Peek().Kind != DdlTokenKind.End)
+                    {
+                        if (s.IsWord("ON"))
+                        {
+                            s.Next();
+                            targetTable = s.ReadQualifiedName() ?? "";
+                            break;
+                        }
+                        s.Next();
+                    }
+                    if (!string.IsNullOrEmpty(triggerName))
+                    {
+                        var sqlText = string.Join(" ", statement.Select(x => x.Text));
+                        model.Triggers.Add(new TriggerDefinition
+                        {
+                            Name = triggerName,
+                            Table = targetTable,
+                            Sql = sqlText
+                        });
+                    }
+                    return;
+                }
                 if (string.Equals(keyword, "FUNCTION", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(keyword, "PROCEDURE", StringComparison.OrdinalIgnoreCase))
                 {
@@ -834,6 +967,14 @@ WarnUnresolved(operation, changeId, Render(statement), sink);
                     {
                         model.Routines.Add(routineName);
                     }
+                    return;
+                }
+                if (string.Equals(keyword, "INDEX", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(keyword, "UNIQUE", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(keyword, "FULLTEXT", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(keyword, "SPATIAL", StringComparison.OrdinalIgnoreCase))
+                {
+                    ApplyCreateIndex(model, s);
                     return;
                 }
                 if (CreateNonTableObjects.Contains(keyword))
@@ -877,7 +1018,11 @@ WarnUnresolved(operation, changeId, Render(statement), sink);
                     var first = part[0];
                     if (first.Kind == DdlTokenKind.Name && !CreateConstraintHeads.Contains(first.Value))
                     {
-                        state.Columns.Add(first.Value);
+                        state.SetColumn(ParseColumnDefinition(part, model.Dialect));
+                    }
+                    else if (first.Kind == DdlTokenKind.Name)
+                    {
+                        ParseTableConstraintPart(part, state);
                     }
                 }
             }
@@ -900,6 +1045,155 @@ WarnUnresolved(operation, changeId, Render(statement), sink);
             }
         }
 
+        private static void ApplyComment(DialectDdlModel model, DdlTokenStream s)
+        {
+            s.Next();
+            if (!s.TakeWord("ON"))
+            {
+                return;
+            }
+
+            var isColumn = false;
+            if (!s.TakeWord("TABLE"))
+            {
+                if (s.TakeWord("COLUMN"))
+                {
+                    isColumn = true;
+                }
+                else
+                {
+                    return;
+                }
+            }
+
+            var parts = new List<string>();
+            while (s.Peek().Kind != DdlTokenKind.End && !s.IsWord("IS"))
+            {
+                var token = s.Peek();
+                if (token.Kind == DdlTokenKind.Name)
+                {
+                    parts.Add(token.Value);
+                }
+                s.Next();
+            }
+
+            if (parts.Count == 0 || !s.TakeWord("IS"))
+            {
+                return;
+            }
+
+            var comment = s.ReadWordValue() ?? "";
+
+            if (isColumn && parts.Count > 1)
+            {
+                var table = parts[parts.Count - 2];
+                var columnName = parts[parts.Count - 1];
+                ColumnDefinition definition;
+                if (model.GetOrCreate(table).ColumnDefinitions.TryGetValue(columnName, out definition))
+                {
+                    definition.Comment = comment;
+                }
+                return;
+            }
+
+            model.GetOrCreate(parts[parts.Count - 1]).Comment = comment;
+        }
+
+        private static void ApplyCreateIndex(DialectDdlModel model, DdlTokenStream s)
+        {
+            var unique = false;
+            var type = "";
+            var head = s.Peek().Kind == DdlTokenKind.Name ? s.Peek().Value.ToUpperInvariant() : "";
+            if (head == "UNIQUE")
+            {
+                unique = true;
+                s.Next();
+                if (s.IsWord("INDEX") || s.IsWord("KEY"))
+                {
+                    s.Next();
+                }
+            }
+            else if (head == "FULLTEXT" || head == "SPATIAL")
+            {
+                type = head;
+                s.Next();
+                if (s.IsWord("INDEX") || s.IsWord("KEY"))
+                {
+                    s.Next();
+                }
+            }
+            else
+            {
+                s.Next();
+            }
+
+            s.TakeWord("IF");
+            s.TakeWord("NOT");
+            s.TakeWord("EXISTS");
+            var indexName = s.ReadName();
+
+            var table = "";
+            while (s.Peek().Kind != DdlTokenKind.End)
+            {
+                if (s.IsWord("ON"))
+                {
+                    s.Next();
+                    table = s.ReadQualifiedName() ?? "";
+                    break;
+                }
+                s.Next();
+            }
+
+            var columns = new List<string>();
+            if (s.IsSymbol("("))
+            {
+                foreach (var token in ReadParenthesized(s))
+                {
+                    if (token.Kind == DdlTokenKind.Name
+                        && !string.Equals(token.Value, "ASC", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(token.Value, "DESC", StringComparison.OrdinalIgnoreCase))
+                    {
+                        columns.Add(token.Value);
+                    }
+                }
+            }
+
+            if (string.IsNullOrEmpty(table))
+            {
+                return;
+            }
+
+            if (string.IsNullOrEmpty(indexName))
+            {
+                indexName = "idx_" + table + "_" + string.Join("_", columns);
+            }
+
+            var operation = new IndexOperation
+            {
+                Table = table,
+                Action = ObjectAction.Add,
+                Name = indexName,
+                Unique = unique,
+                Type = type
+            };
+            operation.Columns.AddRange(columns);
+            model.GetOrCreate(table).SetIndex(operation);
+        }
+
+        private static string ReadOnTable(DdlTokenStream s)
+        {
+            while (s.Peek().Kind != DdlTokenKind.End)
+            {
+                if (s.IsWord("ON"))
+                {
+                    s.Next();
+                    return s.ReadQualifiedName();
+                }
+                s.Next();
+            }
+            return null;
+        }
+
         private static void ApplyDrop(DialectDdlModel model, RawSqlOperation operation, string changeId,
             DdlTokenStream s, List<CompileDiagnostic> sink)
         {
@@ -909,6 +1203,35 @@ WarnUnresolved(operation, changeId, Render(statement), sink);
             if (!s.IsWord("TABLE"))
             {
                 var keyword = s.Peek().Kind == DdlTokenKind.Name ? s.Peek().Value : "";
+                if (string.Equals(keyword, "INDEX", StringComparison.OrdinalIgnoreCase))
+                {
+                    s.Next();
+                    s.TakeWord("IF");
+                    s.TakeWord("EXISTS");
+                    var indexName = s.ReadName();
+                    var indexTable = ReadOnTable(s);
+                    if (indexName != null && indexTable != null)
+                    {
+                        model.GetOrCreate(indexTable).Indexes
+                            .RemoveAll(x => string.Equals(x.Name, indexName, StringComparison.OrdinalIgnoreCase));
+                    }
+                    return;
+                }
+                if (string.Equals(keyword, "TRIGGER", StringComparison.OrdinalIgnoreCase))
+                {
+                    s.Next();
+                    s.TakeWord("IF");
+                    s.TakeWord("EXISTS");
+                    var triggerName = s.ReadName();
+                    var triggerTable = ReadOnTable(s);
+                    if (triggerName != null)
+                    {
+                        model.Triggers.RemoveAll(x => string.Equals(x.Name, triggerName, StringComparison.OrdinalIgnoreCase)
+                            && (string.IsNullOrEmpty(triggerTable)
+                                || string.Equals(x.Table, triggerTable, StringComparison.OrdinalIgnoreCase)));
+                    }
+                    return;
+                }
                 if (DropNonTableObjects.Contains(keyword))
                 {
                     return;
@@ -990,6 +1313,517 @@ WarnUnresolved(operation, changeId, Render(statement), sink);
                 moved.Columns.Add(column);
             }
             model.Tables[moved.Table] = moved;
+        }
+
+        private static readonly HashSet<string> ColumnConstraintWords = new HashSet<string>(new[]
+        {
+            "NOT", "NULL", "DEFAULT", "PRIMARY", "UNIQUE", "AUTO_INCREMENT", "AUTOINCREMENT", "GENERATED",
+            "COMMENT", "REFERENCES", "CHECK", "CONSTRAINT", "COLLATE", "CHARSET", "ON", "IDENTITY", "AS"
+        }, StringComparer.OrdinalIgnoreCase);
+
+        private static List<DdlToken> CollectColumnTokens(string name, DdlTokenStream c)
+        {
+            var tokens = new List<DdlToken>
+            {
+                new DdlToken { Kind = DdlTokenKind.Name, Value = name, Text = name }
+            };
+            foreach (var token in c.Rest())
+            {
+                if (token.Kind == DdlTokenKind.Symbol && token.Text == ",")
+                {
+                    break;
+                }
+                tokens.Add(token);
+            }
+            return tokens;
+        }
+
+        private static void RenameColumnState(TableDdlState state, string oldName, string newName)
+        {
+            state.Columns.Remove(oldName);
+            state.Columns.Add(newName);
+
+            ColumnDefinition definition;
+            if (state.ColumnDefinitions.TryGetValue(oldName, out definition))
+            {
+                state.ColumnDefinitions.Remove(oldName);
+                definition.Name = newName;
+                state.ColumnDefinitions[newName] = definition;
+            }
+
+            for (var i = 0; i < state.PrimaryKeyColumns.Count; i++)
+            {
+                if (string.Equals(state.PrimaryKeyColumns[i], oldName, StringComparison.OrdinalIgnoreCase))
+                {
+                    state.PrimaryKeyColumns[i] = newName;
+                }
+            }
+
+            foreach (var index in state.Indexes)
+            {
+                for (var i = 0; i < index.Columns.Count; i++)
+                {
+                    if (string.Equals(index.Columns[i], oldName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        index.Columns[i] = newName;
+                    }
+                }
+            }
+
+            foreach (var foreignKey in state.ForeignKeys)
+            {
+                for (var i = 0; i < foreignKey.Columns.Count; i++)
+                {
+                    if (string.Equals(foreignKey.Columns[i], oldName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        foreignKey.Columns[i] = newName;
+                    }
+                }
+            }
+        }
+
+        private static ColumnDefinition ParseColumnDefinition(IList<DdlToken> part, string dialect)
+        {
+            var column = new ColumnDefinition { Name = part[0].Value };
+            var typeTokens = new List<string>();
+            var index = 1;
+            while (index < part.Count)
+            {
+                var token = part[index];
+                if (token.Kind == DdlTokenKind.Name && ColumnConstraintWords.Contains(token.Value))
+                {
+                    break;
+                }
+
+                if (token.Kind == DdlTokenKind.Symbol && token.Text == "(")
+                {
+                    var numbers = new List<string>();
+                    index++;
+                    while (index < part.Count && !(part[index].Kind == DdlTokenKind.Symbol && part[index].Text == ")"))
+                    {
+                        int number;
+                        if (int.TryParse(part[index].Value ?? part[index].Text, out number))
+                        {
+                            numbers.Add(number.ToString());
+                        }
+                        index++;
+                    }
+                    typeTokens.Add("(" + string.Join(",", numbers) + ")");
+                }
+                else
+                {
+                    typeTokens.Add(token.Value ?? token.Text);
+                }
+                index++;
+            }
+
+            ApplyColumnType(column, string.Join(" ", typeTokens), dialect);
+
+            for (; index < part.Count; index++)
+            {
+                var token = part[index];
+                if (token.Is("NOT"))
+                {
+                    column.Nullable = false;
+                }
+                else if (token.Is("NULL"))
+                {
+                    if (column.Nullable != false)
+                    {
+                        column.Nullable = true;
+                    }
+                }
+                else if (token.Is("PRIMARY"))
+                {
+                    column.PrimaryKey = true;
+                    column.Nullable = false;
+                }
+                else if (token.Is("AUTO_INCREMENT") || token.Is("AUTOINCREMENT"))
+                {
+                    column.AutoIncrement = true;
+                }
+                else if (token.Is("GENERATED"))
+                {
+                    column.AutoIncrement = true;
+                }
+                else if (token.Is("UNIQUE"))
+                {
+                    column.Unique = true;
+                }
+                else if (token.Is("DEFAULT") && index + 1 < part.Count)
+                {
+                    index++;
+                    var value = part[index].Value ?? part[index].Text ?? "";
+                    column.DefaultValue = DefaultValueSpec.Value(value);
+                }
+                else if (token.Is("COMMENT") && index + 1 < part.Count)
+                {
+                    index++;
+                    column.Comment = part[index].Value ?? part[index].Text;
+                }
+            }
+
+            return column;
+        }
+
+        private static void ApplyColumnType(ColumnDefinition column, string typeText, string dialect)
+        {
+            var text = (typeText ?? "").ToLowerInvariant().Trim();
+            if (text.Length == 0)
+            {
+                return;
+            }
+
+            int? first = null;
+            int? second = null;
+            var open = text.IndexOf('(');
+            if (open >= 0)
+            {
+                var inner = text.Substring(open + 1).TrimEnd(')');
+                var parts = inner.Split(',');
+                int parsed;
+                if (parts.Length > 0 && int.TryParse(parts[0].Trim(), out parsed))
+                {
+                    first = parsed;
+                }
+                if (parts.Length > 1 && int.TryParse(parts[1].Trim(), out parsed))
+                {
+                    second = parsed;
+                }
+                text = text.Substring(0, open).Trim();
+            }
+
+            // 生成端与解析端共用 types.xml：从方言映射反向解析逻辑类型，
+            // 避免两处硬编码漂移（如 PG SMALLINT 同时承载 Int8/Int16）。
+            var mapper = TypeMapper.Load(dialect);
+            LogicalType logical;
+            if (mapper.TryResolveLogical(text, first, out logical))
+            {
+                column.Type = logical;
+                if (logical == LogicalType.String || logical == LogicalType.FixedString
+                    || logical == LogicalType.Binary)
+                {
+                    column.Length = first;
+                }
+                else if (logical == LogicalType.Decimal)
+                {
+                    column.Precision = first;
+                    column.Scale = second;
+                }
+            }
+        }
+
+        private static bool IsConstraintHead(string word)
+        {
+            return string.Equals(word, "FOREIGN", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(word, "UNIQUE", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(word, "PRIMARY", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(word, "CHECK", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(word, "KEY", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(word, "INDEX", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(word, "FULLTEXT", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(word, "SPATIAL", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(word, "CONSTRAINT", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static List<string> ReadColumnList(IList<DdlToken> part, int index)
+        {
+            var columns = new List<string>();
+            if (index >= part.Count || !(part[index].Kind == DdlTokenKind.Symbol && part[index].Text == "("))
+            {
+                return columns;
+            }
+
+            index++;
+            var depth = 0;
+            while (index < part.Count)
+            {
+                var token = part[index];
+                if (token.Kind == DdlTokenKind.Symbol)
+                {
+                    if (token.Text == "(")
+                    {
+                        depth++;
+                    }
+                    else if (token.Text == ")")
+                    {
+                        if (depth == 0)
+                        {
+                            break;
+                        }
+                        depth--;
+                    }
+                }
+                else if (token.Kind == DdlTokenKind.Name
+                    && !string.Equals(token.Value, "ASC", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(token.Value, "DESC", StringComparison.OrdinalIgnoreCase))
+                {
+                    columns.Add(token.Value);
+                }
+                index++;
+            }
+            return columns;
+        }
+
+        private static void ParseTableConstraintPart(IList<DdlToken> part, TableDdlState state)
+        {
+            var index = 0;
+            var name = "";
+            if (part[index].Is("CONSTRAINT"))
+            {
+                index++;
+                if (index < part.Count && part[index].Kind == DdlTokenKind.Name && !IsConstraintHead(part[index].Value))
+                {
+                    name = part[index].Value;
+                    index++;
+                }
+            }
+
+            if (index >= part.Count)
+            {
+                return;
+            }
+
+            var head = part[index];
+            if (head.Is("FOREIGN"))
+            {
+                ParseForeignKeyPart(part, index, name, state);
+            }
+            else if (head.Is("CHECK"))
+            {
+                ParseCheckPart(part, index, name, state);
+            }
+            else if (head.Is("PRIMARY"))
+            {
+                ParsePrimaryKey(part, state);
+            }
+            else if (head.Is("UNIQUE") || head.Is("KEY") || head.Is("INDEX")
+                || head.Is("FULLTEXT") || head.Is("SPATIAL"))
+            {
+                ParseIndexPart(part, index, name, state);
+            }
+        }
+
+        private static void ParseIndexPart(IList<DdlToken> part, int index, string name, TableDdlState state)
+        {
+            var unique = false;
+            var type = "";
+            var head = part[index].Value.ToUpperInvariant();
+            if (head == "UNIQUE")
+            {
+                unique = true;
+                index++;
+                if (index < part.Count && (part[index].Is("KEY") || part[index].Is("INDEX")))
+                {
+                    index++;
+                }
+            }
+            else if (head == "FULLTEXT" || head == "SPATIAL")
+            {
+                type = head;
+                index++;
+                if (index < part.Count && (part[index].Is("KEY") || part[index].Is("INDEX")))
+                {
+                    index++;
+                }
+            }
+            else if (head == "KEY" || head == "INDEX")
+            {
+                index++;
+            }
+
+            if (string.IsNullOrEmpty(name) && index < part.Count
+                && part[index].Kind == DdlTokenKind.Name && !part[index].Is("USING"))
+            {
+                name = part[index].Value;
+                index++;
+            }
+
+            var columns = ReadColumnList(part, index);
+            if (string.IsNullOrEmpty(name))
+            {
+                name = "idx_" + state.Table + "_" + string.Join("_", columns);
+            }
+
+            var operation = new IndexOperation
+            {
+                Table = state.Table,
+                Action = ObjectAction.Add,
+                Name = name,
+                Unique = unique,
+                Type = type
+            };
+            operation.Columns.AddRange(columns);
+            state.SetIndex(operation);
+        }
+
+        private static void ParseForeignKeyPart(IList<DdlToken> part, int index, string name, TableDdlState state)
+        {
+            index++;
+            if (index < part.Count && part[index].Is("KEY"))
+            {
+                index++;
+            }
+
+            var columns = ReadColumnList(part, index);
+            while (index < part.Count && !(part[index].Kind == DdlTokenKind.Symbol && part[index].Text == "("))
+            {
+                index++;
+            }
+            index++;
+            while (index < part.Count && !(part[index].Kind == DdlTokenKind.Symbol && part[index].Text == ")"))
+            {
+                index++;
+            }
+            index++;
+
+            var refTable = "";
+            if (index < part.Count && part[index].Is("REFERENCES"))
+            {
+                index++;
+            }
+            if (index < part.Count && part[index].Kind == DdlTokenKind.Name)
+            {
+                refTable = part[index].Value;
+                index++;
+            }
+
+            var refColumns = ReadColumnList(part, index);
+            while (index < part.Count && !(part[index].Kind == DdlTokenKind.Symbol && part[index].Text == "("))
+            {
+                index++;
+            }
+            refColumns.Clear();
+            refColumns.AddRange(ReadColumnList(part, index));
+
+            var onDelete = "";
+            var onUpdate = "";
+            for (; index < part.Count - 1; index++)
+            {
+                if (!part[index].Is("ON"))
+                {
+                    continue;
+                }
+                if (part[index + 1].Is("DELETE"))
+                {
+                    onDelete = ReadActionTail(part, index + 2);
+                }
+                else if (part[index + 1].Is("UPDATE"))
+                {
+                    onUpdate = ReadActionTail(part, index + 2);
+                }
+            }
+
+            if (string.IsNullOrEmpty(name))
+            {
+                name = "fk_" + state.Table + "_" + refTable;
+            }
+
+            var operation = new ForeignKeyOperation
+            {
+                Table = state.Table,
+                Action = ObjectAction.Add,
+                Name = name,
+                RefTable = refTable,
+                OnDelete = string.IsNullOrEmpty(onDelete) ? null : onDelete,
+                OnUpdate = string.IsNullOrEmpty(onUpdate) ? null : onUpdate
+            };
+            operation.Columns.AddRange(columns);
+            operation.RefColumns.AddRange(refColumns);
+            state.SetForeignKey(operation);
+        }
+
+        private static string ReadActionTail(IList<DdlToken> part, int index)
+        {
+            var words = new List<string>();
+            for (var i = index; i < part.Count && words.Count < 3; i++)
+            {
+                if (part[i].Kind == DdlTokenKind.Symbol && part[i].Text == ",")
+                {
+                    break;
+                }
+                if (part[i].Kind == DdlTokenKind.Name)
+                {
+                    words.Add(part[i].Value.ToUpperInvariant());
+                }
+            }
+            return string.Join(" ", words);
+        }
+
+        private static void ParseCheckPart(IList<DdlToken> part, int index, string name, TableDdlState state)
+        {
+            index++;
+            var expression = "";
+            if (index < part.Count && part[index].Kind == DdlTokenKind.Symbol && part[index].Text == "(")
+            {
+                var tokens = new List<string>();
+                var depth = 0;
+                for (; index < part.Count; index++)
+                {
+                    var token = part[index];
+                    if (token.Kind == DdlTokenKind.Symbol && token.Text == "(")
+                    {
+                        depth++;
+                        if (depth == 1)
+                        {
+                            continue;
+                        }
+                    }
+                    else if (token.Kind == DdlTokenKind.Symbol && token.Text == ")")
+                    {
+                        depth--;
+                        if (depth == 0)
+                        {
+                            break;
+                        }
+                    }
+                    tokens.Add(token.Text ?? token.Value);
+                }
+                expression = string.Join(" ", tokens);
+            }
+
+            if (string.IsNullOrEmpty(name))
+            {
+                name = "ck_" + state.Table + "_" + state.CheckConstraints.Count;
+            }
+            state.SetCheckConstraint(new CheckConstraintOperation
+            {
+                Table = state.Table,
+                Action = ObjectAction.Add,
+                Name = name,
+                Expression = expression
+            });
+        }
+
+        private static void ParsePrimaryKey(IList<DdlToken> part, TableDdlState state)
+        {
+            for (var i = 0; i < part.Count; i++)
+            {
+                if (!(part[i].Kind == DdlTokenKind.Symbol && part[i].Text == "("))
+                {
+                    continue;
+                }
+
+                i++;
+                while (i < part.Count && !(part[i].Kind == DdlTokenKind.Symbol && part[i].Text == ")"))
+                {
+                    if (part[i].Kind == DdlTokenKind.Name
+                        && !string.Equals(part[i].Value, "ASC", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(part[i].Value, "DESC", StringComparison.OrdinalIgnoreCase))
+                    {
+                        state.PrimaryKeyColumns.Add(part[i].Value);
+                        var existing = state.ColumnDefinitions.ContainsKey(part[i].Value)
+                            ? state.ColumnDefinitions[part[i].Value]
+                            : null;
+                        if (existing != null)
+                        {
+                            existing.PrimaryKey = true;
+                        }
+                    }
+                    i++;
+                }
+                return;
+            }
         }
 
         private static IList<DdlToken> ReadParenthesized(DdlTokenStream s)

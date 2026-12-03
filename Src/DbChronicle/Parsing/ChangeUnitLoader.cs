@@ -95,7 +95,7 @@ namespace DbChronicle.Parsing
 
         public StructureModel BuildModel(IReadOnlyList<ChangeUnit> units, string beforeChangeId)
         {
-            return new StructureModelBuilder().Build(units, beforeChangeId);
+            return new StructureModelBuilder(_config.Database.Dialect, _config.Database.Version).Build(units, beforeChangeId);
         }
 
         public static IReadOnlyList<ChangeUnit> Sort(IEnumerable<ChangeUnit> units)

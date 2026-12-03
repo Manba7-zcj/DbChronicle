@@ -30,5 +30,7 @@ namespace DbChronicle.Models
         /// 默认 null：无事务 DDL 的方言（MySQL / MariaDB）继续，事务方言遇错即停。
         /// </summary>
         public bool? ContinueOnError { get; set; }
+
+        public IDbExecutor PreflightExecutor { get; set; }
     }
 }

@@ -66,6 +66,22 @@ namespace DbChronicle.Embedded
             }
 
             var units = LoadUnits();
+            if (!upgradeOptions.DryRun && upgradeOptions.PreflightExecutor != null)
+            {
+                if (ReferenceEquals(upgradeOptions.PreflightExecutor, _executor))
+                {
+                    throw new MigrationConfigurationException("临时库执行器与实际库执行器不能是同一个实例");
+                }
+
+                var preflightApplied = new VersionStore(_config).LoadAll();
+                var baseVersion = preflightApplied
+                    .Where(x => !x.HasFailure && !string.IsNullOrEmpty(x.CurVersion))
+                    .Select(x => x.CurVersion)
+                    .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+                    .LastOrDefault();
+                PreflightService.Validate(_config, units, baseVersion, upgradeOptions.PreflightExecutor, _options.Log);
+            }
+
             var executor = new SchemaExecutor(_config, null, upgradeOptions.LockFactory);
             var applied = executor.ApplyWith(_executor, units, new ApplyOptions
             {

@@ -331,9 +331,16 @@ namespace DbChronicle.Scanner.Database
                 column.Type = LogicalType.Time;
                 return;
             }
-            if (baseName == "datetime" || baseName == "timestamp")
+            if (baseName == "datetime")
             {
+                // MySQL DATETIME：无时区墙钟时间（与 TIMESTAMP 的 UTC 归一语义不同）
                 column.Type = LogicalType.DateTime;
+                return;
+            }
+            if (baseName == "timestamp")
+            {
+                // MySQL TIMESTAMP：存 UTC 归一值，按会话时区换算读写（文档 §2）
+                column.Type = LogicalType.DateTimeOffset;
                 return;
             }
             if (baseName == "year")

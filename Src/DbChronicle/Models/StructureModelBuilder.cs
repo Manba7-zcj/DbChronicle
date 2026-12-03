@@ -205,6 +205,36 @@ namespace DbChronicle.Models
                     model.Tables[pair.Key] = table;
                 }
 
+                if (!string.IsNullOrEmpty(pair.Value.Engine))
+                {
+                    table.Engine = pair.Value.Engine;
+                }
+                if (!string.IsNullOrEmpty(pair.Value.Charset))
+                {
+                    table.Charset = pair.Value.Charset;
+                }
+                if (!string.IsNullOrEmpty(pair.Value.Collation))
+                {
+                    table.Collation = pair.Value.Collation;
+                }
+                if (!string.IsNullOrEmpty(pair.Value.RowFormat))
+                {
+                    table.RowFormat = pair.Value.RowFormat;
+                }
+                if (!string.IsNullOrEmpty(pair.Value.Tablespace))
+                {
+                    table.Tablespace = pair.Value.Tablespace;
+                }
+                if (!string.IsNullOrEmpty(pair.Value.Comment))
+                {
+                    table.Comment = pair.Value.Comment;
+                }
+
+                foreach (var column in pair.Value.ColumnDefinitions.Values)
+                {
+                    table.SetColumn(column.Clone());
+                }
+
                 foreach (var columnName in pair.Value.Columns)
                 {
                     if (string.IsNullOrEmpty(columnName) || table.Columns.ContainsKey(columnName))
@@ -213,6 +243,43 @@ namespace DbChronicle.Models
                     }
                     table.SetColumn(new ColumnDefinition { Name = columnName, Nullable = true });
                 }
+
+                if (pair.Value.PrimaryKeyColumns.Count > 0)
+                {
+                    table.PrimaryKeyColumns.Clear();
+                    table.PrimaryKeyColumns.AddRange(pair.Value.PrimaryKeyColumns);
+                }
+
+                foreach (var index in pair.Value.Indexes)
+                {
+                    table.SetIndex(index);
+                }
+
+                foreach (var foreignKey in pair.Value.ForeignKeys)
+                {
+                    table.ForeignKeys.RemoveAll(x => string.Equals(x.Name, foreignKey.Name, StringComparison.OrdinalIgnoreCase));
+                    table.ForeignKeys.Add(foreignKey);
+                }
+
+                foreach (var check in pair.Value.CheckConstraints)
+                {
+                    table.SetCheckConstraint(check);
+                }
+            }
+
+            foreach (var trigger in ddl.Triggers)
+            {
+                if (string.IsNullOrEmpty(trigger.Table))
+                {
+                    continue;
+                }
+                TableModel triggerTable;
+                if (!model.Tables.TryGetValue(trigger.Table, out triggerTable))
+                {
+                    triggerTable = new TableModel(trigger.Table);
+                    model.Tables[trigger.Table] = triggerTable;
+                }
+                triggerTable.SetTrigger(trigger);
             }
         }
 

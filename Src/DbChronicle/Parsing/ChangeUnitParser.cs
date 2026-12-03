@@ -438,7 +438,8 @@ namespace DbChronicle.Parsing
                         Type = Attr(element, "type"),
                         Expression = Attr(element, "expression"),
                         Where = Attr(element, "where"),
-                        Comment = Attr(element, "comment")
+                        Comment = Attr(element, "comment"),
+                        Length = IntAttr(element, "length")
                     };
                     FillColumns(element, index.Columns, Attr(element, "columns"));
                     unit.Operations.Add(index);
@@ -473,7 +474,8 @@ namespace DbChronicle.Parsing
                     {
                         Table = tableName,
                         Action = ParseObjectAction(Attr(element, "action")),
-                        Name = Attr(element, "name")
+                        Name = Attr(element, "name"),
+                        Acknowledge = BoolAttr(element, "acknowledge") ?? false
                     };
                     FillColumns(element, primaryKey.Columns, Attr(element, "columns"));
                     unit.Operations.Add(primaryKey);

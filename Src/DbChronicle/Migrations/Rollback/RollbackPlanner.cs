@@ -41,7 +41,7 @@ namespace DbChronicle.Migrations.Rollback
         private RollbackStep BuildStep(IReadOnlyList<ChangeUnit> units, ChangeUnit unit, ISqlDialect dialect)
         {
             dialect.Context.Begin(unit.Id);
-            var model = new StructureModelBuilder().Build(units, unit.Id);
+            var model = new StructureModelBuilder(dialect.Name, dialect.Version).Build(units, unit.Id);
             var step = new RollbackStep { Unit = unit };
 
             for (var i = unit.Operations.Count - 1; i >= 0; i--)
