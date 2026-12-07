@@ -4,6 +4,7 @@ using System.Xml;
 using System;
 
 using DbChronicle.Common.Enums;
+using DbChronicle.Compilation.Dialects;
 using DbChronicle.Configuration;
 using DbChronicle.Embedded;
 using DbChronicle.Execution;
@@ -116,6 +117,95 @@ namespace DbChronicle.Tests
         public void Factory_ShouldRejectNullExecutor()
         {
             Assert.Throws<ArgumentNullException>(() => DbChronicleFactory.Create(null, o => { }));
+        }
+
+        [Fact]
+        public void Factory_ShouldBuildDefaultConfig_FromDialect()
+        {
+            using (var chronicle = DbChronicleFactory.Create(new OfflineExecutor(), "pg"))
+            {
+                Assert.Equal("postgresql", chronicle.Config.Database.Dialect);
+                Assert.Equal("14", chronicle.Config.Database.Version);
+                Assert.Equal(AppContext.BaseDirectory, chronicle.Config.BaseDirectory);
+                Assert.Null(chronicle.Config.ConfigPath);
+                Assert.Equal("./migrations", chronicle.Config.Paths.Migrations);
+                Assert.Equal("dev", chronicle.Config.Environment);
+                Assert.NotNull(chronicle.Config.Component);
+                Assert.NotNull(chronicle.Config.Options);
+            }
+        }
+
+        [Fact]
+        public void Factory_ShouldUseProvidedLog_WithDefaultConfig()
+        {
+            var messages = new List<string>();
+            using (var chronicle = DbChronicleFactory.Create(new OfflineExecutor(), "mysql", messages.Add))
+            {
+                Assert.Throws<MigrationConfigurationException>(() => chronicle.DbUpgrade());
+            }
+
+            Assert.Contains(messages, x => x.Contains("跨进程互斥未启用"));
+        }
+
+        [Fact]
+        public void Factory_ShouldRejectUnsupportedDialect_WithDefaultConfig()
+        {
+            var error = Assert.Throws<ArgumentException>(() => DbChronicleFactory.Create(new OfflineExecutor(), "oracle"));
+            Assert.Contains("不支持的数据库类型", error.Message);
+        }
+
+        [Fact]
+        public void Factory_ShouldRejectNullDialect_WithDefaultConfig()
+        {
+            Assert.Throws<ArgumentException>(() => DbChronicleFactory.Create(new OfflineExecutor(), (string)null));
+        }
+
+        [Fact]
+        public void Factory_ShouldRejectConfigWithoutDialect()
+        {
+            var config = ConfigLoader.CreateDefault();
+
+            var error = Assert.Throws<ArgumentException>(() =>
+                DbChronicleFactory.Create(new OfflineExecutor(), new DbChronicleOptions { Config = config }));
+            Assert.Contains("必须指定数据库类型", error.Message);
+        }
+
+        [Fact]
+        public void ConfigLoader_ShouldCreateDefault_WithoutConfigPath()
+        {
+            var config = ConfigLoader.CreateDefault();
+
+            Assert.Equal(AppContext.BaseDirectory, config.BaseDirectory);
+            Assert.Null(config.ConfigPath);
+            Assert.Null(config.Database.Dialect);
+            Assert.Null(config.Database.Version);
+        }
+
+        [Fact]
+        public void Factory_ShouldDefaultMySqlVersionTo57()
+        {
+            using (var chronicle = DbChronicleFactory.Create(new OfflineExecutor(), "mysql"))
+            {
+                Assert.Equal("mysql", chronicle.Config.Database.Dialect);
+                Assert.Equal("5.7", chronicle.Config.Database.Version);
+            }
+
+            Assert.Equal("5.7", DialectFactory.DefaultVersionOf("mysql"));
+            Assert.Equal("10.5", DialectFactory.DefaultVersionOf("mariadb"));
+            Assert.Equal("14", DialectFactory.DefaultVersionOf("pg"));
+        }
+
+        [Fact]
+        public void Factory_ShouldKeepExplicitVersion()
+        {
+            var config = ConfigLoader.CreateDefault();
+            config.Database.Dialect = "mysql";
+            config.Database.Version = "8.0";
+
+            using (var chronicle = DbChronicleFactory.Create(new OfflineExecutor(), new DbChronicleOptions { Config = config }))
+            {
+                Assert.Equal("8.0", chronicle.Config.Database.Version);
+            }
         }
 
         [Fact]

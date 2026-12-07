@@ -44,16 +44,18 @@ namespace DbChronicle.Cli
             var config = ConfigLoader.CreateDefault(path);
 
             var dialect = args.Get("dialect", null);
-            if (!string.IsNullOrEmpty(dialect))
+            if (string.IsNullOrWhiteSpace(dialect))
             {
-                if (!DialectFactory.IsSupported(dialect))
-                {
-                    throw new CliFailureException(ExitCodes.Usage,
-                        "不支持的方言：" + dialect + "（可选：" + string.Join(" / ", DialectFactory.SupportedDialects) + "）");
-                }
-                config.Database.Dialect = dialect.Trim().ToLowerInvariant();
-                config.Database.Version = DefaultVersionOf(config.Database.Dialect);
+                throw new CliFailureException(ExitCodes.Usage,
+                    "必须指定数据库类型：init --dialect <name>（可选：" + string.Join(" / ", DialectFactory.SupportedDialects) + "）");
             }
+            if (!DialectFactory.IsSupported(dialect))
+            {
+                throw new CliFailureException(ExitCodes.Usage,
+                    "不支持的方言：" + dialect + "（可选：" + string.Join(" / ", DialectFactory.SupportedDialects) + "）");
+            }
+            config.Database.Dialect = DialectFactory.Normalize(dialect);
+            config.Database.Version = DefaultVersionOf(config.Database.Dialect);
 
             var version = args.Get("db-version", null) ?? args.Get("version", null);
             if (!string.IsNullOrEmpty(version))
@@ -101,19 +103,7 @@ namespace DbChronicle.Cli
 
         private static string DefaultVersionOf(string dialect)
         {
-            switch (dialect)
-            {
-                case "mariadb":
-                    return "10.5";
-                case "postgresql":
-                    return "14";
-                case "sqlserver":
-                    return "2019";
-                case "sqlite":
-                    return "3.35";
-                default:
-                    return "8.0";
-            }
+            return DialectFactory.DefaultVersionOf(dialect);
         }
 
         private static List<AppliedChange> LoadApplied(DbChronicleConfig config)
@@ -155,6 +145,12 @@ namespace DbChronicle.Cli
                 : LoadConfigFromFile(args);
 
             ApplyConfigOverrides(config, args);
+            if (string.IsNullOrWhiteSpace(config.Database.Dialect))
+            {
+                throw new CliFailureException(ExitCodes.Usage,
+                    "必须指定数据库类型：--dialect <name> 或配置文件 database.dialect（可选："
+                    + string.Join(" / ", DialectFactory.SupportedDialects) + "）");
+            }
             return config;
         }
 
@@ -171,6 +167,7 @@ namespace DbChronicle.Cli
         private static void ApplyConfigOverrides(DbChronicleConfig config, CliArguments args)
         {
             var dialect = args.Get("dialect", null);
+            var explicitVersion = args.Get("db-version", null);
             if (!string.IsNullOrEmpty(dialect))
             {
                 var normalized = dialect.Trim();
@@ -180,12 +177,15 @@ namespace DbChronicle.Cli
                         "不支持的方言：" + dialect + "（可选：" + string.Join(" / ", DialectFactory.SupportedDialects) + "）");
                 }
                 config.Database.Dialect = DialectFactory.Normalize(normalized);
+                if (string.IsNullOrEmpty(explicitVersion))
+                {
+                    config.Database.Version = DialectFactory.DefaultVersionOf(config.Database.Dialect);
+                }
             }
 
-            var version = args.Get("db-version", null);
-            if (!string.IsNullOrEmpty(version))
+            if (!string.IsNullOrEmpty(explicitVersion))
             {
-                config.Database.Version = version.Trim();
+                config.Database.Version = explicitVersion.Trim();
             }
 
             var environment = args.Get("environment", null);
@@ -235,19 +235,7 @@ namespace DbChronicle.Cli
                 config.Options.AllowLateSubmission = true;
             }
 
-            var baseline = args.Get("baseline", null);
-            if (baseline != null)
-            {
-                config.Baseline.File = baseline;
-            }
-
             ApplyBoolOption(args, "baseline-frozen", "no-baseline-frozen", value => config.Baseline.Frozen = value);
-
-            var frozenAt = args.Get("baseline-frozen-at", null);
-            if (frozenAt != null)
-            {
-                config.Baseline.FrozenAt = frozenAt;
-            }
 
             ApplyBoolOption(args, "quote-identifiers", "no-quote-identifiers", value => config.Options.QuoteIdentifiers = value);
             ApplyBoolOption(args, "sql-comments", "no-sql-comments", value => config.Options.IncludeComments = value);

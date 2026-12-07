@@ -174,8 +174,15 @@ db-chronicle init | new | compile | check | upgrade(apply) | status | verify-che
 
 ### 5.2 内嵌 API
 
+两种入口：
+
 ```csharp
-using var db = DbChronicleFactory.Create(executor, o =>
+// 零配置：只给数据库类型与日志回调，组件内部构建默认 DbChronicleConfig
+// （BaseDirectory = AppContext.BaseDirectory，方言默认版本由 DialectFactory 给出）
+using var db = DbChronicleFactory.Create(executor, "postgresql", message => logger.LogInformation(message));
+
+// 显式配置：配置文件路径，或代码内构造的 Config
+using var db2 = DbChronicleFactory.Create(executor, o =>
 {
     o.ConfigPath = "DbchronicleConfig.xml";
     o.Log = message => logger.LogInformation(message);
@@ -203,10 +210,10 @@ var result = db.DbUpgrade(new DbUpgradeOptions
 
 | 节点 | 键 | 默认 |
 | --- | --- | --- |
-| `database` | `dialect` / `version` / `capabilityLevel` | `mysql` / `8.0` / 空 |
+| `database` | `dialect` / `version` / `capabilityLevel` | 必填 / 按方言默认（mysql `5.7`、mariadb `10.5`、postgresql `14`、sqlserver `2019`、sqlite `3.35`） / 空 |
 | `environment` | 环境名 | `dev` |
 | `paths` | `migrations` / `versionLog` / `output` / `releases` | `./migrations` / `./version_log/${environment}` / `./output` / `./releases` |
-| `baseline` | `file` / `frozen` / `frozenAt` | 空 / `false` |
+| `baseline` | `frozen` | `false` |
 | `options` | `quoteIdentifiers` / `includeComments` / `includeRollback` | `true` / `true` / `false` |
 | | `statementDelimiter` / `lockTimeoutSeconds` / `incrementalModify` | `;` / `10` / `true` |
 | | `commitScope` / `commitBatchSize` | `unit` / `10` |

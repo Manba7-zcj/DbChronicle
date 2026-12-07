@@ -401,6 +401,7 @@ namespace DbChronicle.Cli.Tests
             Directory.CreateDirectory(Path.Combine(directory, "migrations"));
 
             var config = new DbChronicleConfig { BaseDirectory = directory };
+            config.Database.Dialect = "mysql";
             config.Options.StrictReferenceCheck = false;
             ConfigLoader.Save(config, Path.Combine(directory, ConfigLoader.DefaultFileName));
 

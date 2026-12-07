@@ -94,19 +94,7 @@ namespace DbChronicle.EmbeddedDemo
                 config.Paths.Output = output;
             }
 
-            var baseline = args.Get("baseline", null);
-            if (baseline != null)
-            {
-                config.Baseline.File = baseline;
-            }
-
             ApplyBool(args, "baseline-frozen", "no-baseline-frozen", value => config.Baseline.Frozen = value);
-
-            var frozenAt = args.Get("baseline-frozen-at", null);
-            if (frozenAt != null)
-            {
-                config.Baseline.FrozenAt = frozenAt;
-            }
 
             ApplyBool(args, "quote-identifiers", "no-quote-identifiers", value => config.Options.QuoteIdentifiers = value);
             ApplyBool(args, "sql-comments", "no-sql-comments", value => config.Options.IncludeComments = value);

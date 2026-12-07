@@ -123,15 +123,13 @@ db-chronicle compile --no-config --migrations <dir> --dialect <name> --pipe <pip
 
 | 配置项 | 参数 | 默认 |
 | --- | --- | --- |
-| `database.dialect` | `--dialect <name>` | `mysql` |
-| `database.version` | `--db-version <ver>` | 方言内置版本 |
+| `database.dialect` | `--dialect <name>` | 必填（`init` 强制指定） |
+| `database.version` | `--db-version <ver>` | 按方言默认（mysql `5.7`） |
 | `environment` | `--environment <name>` | `dev` |
 | `paths.migrations` | `--migrations <dir>` | `./migrations` |
 | `paths.versionLog` | `--version-log <dir>` | `./version_log/${environment}` |
 | `paths.output` | `--output-dir <dir>` | `./output` |
-| `baseline.file` | `--baseline <file>` | 空 |
 | `baseline.frozen` | `--baseline-frozen` / `--no-baseline-frozen` | `false` |
-| `baseline.frozenAt` | `--baseline-frozen-at <value>` | 空 |
 | `options.quoteIdentifiers` | `--quote-identifiers` / `--no-quote-identifiers` | `true` |
 | `options.includeComments` | `--sql-comments` / `--no-sql-comments` | `true` |
 | `options.includeRollback` | `--include-rollback` / `--no-include-rollback` | `false` |

@@ -12,7 +12,7 @@
          versionLog="./version_log/${environment}"
          output="./output" />
   <!-- Demo 不设基线、也不含建表单元：表由既有系统创建，场景在准备阶段模拟 -->
-  <baseline file="" frozen="false" frozenAt="" />
+  <baseline frozen="false" />
   <!--
     没有基线 / 建表单元，即没有累积模型基底，因此用 full 写法（MODIFY 写全 type 与 nullable），
     避免出现"无法补全"的 W014；有基线的项目可改回 incrementalModify="true" 只写变化项。

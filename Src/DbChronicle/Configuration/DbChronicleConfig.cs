@@ -36,15 +36,6 @@ namespace DbChronicle.Configuration
             return ResolvePath(Paths.Releases);
         }
 
-        public string ResolveBaselinePath()
-        {
-            if (string.IsNullOrEmpty(Baseline.File))
-            {
-                return null;
-            }
-            return ResolvePath(Baseline.File);
-        }
-
         private string ResolvePath(string path)
         {
             if (string.IsNullOrEmpty(path))

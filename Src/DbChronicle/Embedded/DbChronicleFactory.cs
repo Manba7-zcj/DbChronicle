@@ -1,11 +1,40 @@
 using System;
 
+using DbChronicle.Compilation.Dialects;
+using DbChronicle.Configuration;
 using DbChronicle.Execution;
 
 namespace DbChronicle.Embedded
 {
     public static class DbChronicleFactory
     {
+        public static IDbChronicle Create(IDbExecutor executor, string dialect, Action<string> log = null)
+        {
+            if (executor == null)
+            {
+                throw new ArgumentNullException("executor",
+                    "核心库不包含数据库驱动实现，请传入宿主自己的 IDbExecutor 实例");
+            }
+            if (string.IsNullOrWhiteSpace(dialect))
+            {
+                throw new ArgumentException("必须提供数据库类型（dialect）", "dialect");
+            }
+
+            var normalized = DialectFactory.Normalize(dialect);
+            if (!DialectFactory.IsSupported(normalized))
+            {
+                throw new ArgumentException(
+                    "不支持的数据库类型：" + dialect + "（可选：" + string.Join(" / ", DialectFactory.SupportedDialects) + "）",
+                    "dialect");
+            }
+
+            var config = ConfigLoader.CreateDefault();
+            config.Database.Dialect = normalized;
+            config.Database.Version = DialectFactory.DefaultVersionOf(normalized);
+
+            return Create(executor, new DbChronicleOptions { Config = config, Log = log });
+        }
+
         public static IDbChronicle Create(IDbExecutor executor, Action<DbChronicleOptions> configure)
         {
             if (configure == null)

@@ -139,7 +139,7 @@ namespace DbChronicle.Cli
 
         private static readonly string[] GlobalOptions = { "config", "no-config", "plugin-dir", "unload-plugins",
             "dialect", "db-version", "environment", "migrations", "version-log",
-            "baseline", "baseline-frozen", "no-baseline-frozen", "baseline-frozen-at",
+            "baseline-frozen", "no-baseline-frozen",
             "quote-identifiers", "no-quote-identifiers", "sql-comments", "no-sql-comments",
             "include-rollback", "no-include-rollback",
             "incremental-modify", "no-incremental-modify", "statement-delimiter",
@@ -235,7 +235,7 @@ namespace DbChronicle.Cli
             Console.WriteLine("          --dialect <name> / --db-version <ver>");
             Console.WriteLine("          （别名：postgres / pg / pgsql → postgresql；mssql → sqlserver）");
             Console.WriteLine("          --environment <name> / --version-log <dir> / --output-dir <dir>");
-            Console.WriteLine("          --baseline <file> / --baseline-frozen / --no-baseline-frozen / --baseline-frozen-at <v>");
+            Console.WriteLine("          --baseline-frozen / --no-baseline-frozen（基线冻结校验，默认关）");
             Console.WriteLine("          --quote-identifiers / --no-quote-identifiers / --sql-comments / --no-sql-comments");
             Console.WriteLine("          --include-rollback / --no-include-rollback");
             Console.WriteLine("          --incremental-modify / --no-incremental-modify / --statement-delimiter <s>");

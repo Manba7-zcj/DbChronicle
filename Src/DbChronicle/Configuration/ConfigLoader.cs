@@ -4,6 +4,8 @@ using System.Xml.Linq;
 using System.Xml;
 using System;
 
+using DbChronicle.Compilation.Dialects;
+
 namespace DbChronicle.Configuration
 {
     public static class ConfigLoader
@@ -67,9 +69,7 @@ namespace DbChronicle.Configuration
             var baseline = root.Element("baseline");
             if (baseline != null)
             {
-                config.Baseline.File = Attr(baseline, "file") ?? config.Baseline.File;
                 config.Baseline.Frozen = BoolAttr(baseline, "frozen", config.Baseline.Frozen);
-                config.Baseline.FrozenAt = Attr(baseline, "frozenAt");
             }
 
             var options = root.Element("options");
@@ -92,17 +92,29 @@ namespace DbChronicle.Configuration
             return config;
         }
 
-        public static DbChronicleConfig CreateDefault(string configPath)
+        public static DbChronicleConfig CreateDefault()
         {
             var config = new DbChronicleConfig();
+            config.BaseDirectory = AppContext.BaseDirectory;
+            Normalize(config);
+            return config;
+        }
+
+        public static DbChronicleConfig CreateDefault(string configPath)
+        {
+            var config = CreateDefault();
             config.ConfigPath = Path.GetFullPath(configPath);
             config.BaseDirectory = Path.GetDirectoryName(config.ConfigPath) ?? Directory.GetCurrentDirectory();
-            Normalize(config);
             return config;
         }
 
         public static void Save(DbChronicleConfig config, string configPath)
         {
+            if (config == null)
+            {
+                throw new ArgumentNullException("config");
+            }
+
             var document = new XDocument(
                 new XDeclaration("1.0", "utf-8", null),
                 new XElement("dbchronicle",
@@ -110,8 +122,9 @@ namespace DbChronicle.Configuration
                         new XAttribute("name", config.Component.Name ?? "DbChronicle"),
                         new XAttribute("version", config.Component.Version ?? "1.0.0")),
                     new XElement("database",
-                        new XAttribute("dialect", config.Database.Dialect ?? "mysql"),
-                        new XAttribute("version", config.Database.Version ?? "8.0"),
+                        new XAttribute("dialect", config.Database.Dialect ?? ""),
+                        new XAttribute("version", config.Database.Version
+                            ?? (string.IsNullOrEmpty(config.Database.Dialect) ? "" : DialectFactory.DefaultVersionOf(config.Database.Dialect))),
                         new XAttribute("capabilityLevel", config.Database.CapabilityLevel ?? "")),
                     new XElement("environment", config.Environment ?? "dev"),
                     new XElement("paths",
@@ -120,9 +133,7 @@ namespace DbChronicle.Configuration
                         new XAttribute("output", config.Paths.Output ?? "./output"),
                         new XAttribute("releases", config.Paths.Releases ?? "./releases")),
                     new XElement("baseline",
-                        new XAttribute("file", config.Baseline.File ?? ""),
-                        new XAttribute("frozen", config.Baseline.Frozen ? "true" : "false"),
-                        new XAttribute("frozenAt", config.Baseline.FrozenAt ?? "")),
+                        new XAttribute("frozen", config.Baseline.Frozen ? "true" : "false")),
                     new XElement("options",
                         new XAttribute("quoteIdentifiers", config.Options.QuoteIdentifiers ? "true" : "false"),
                         new XAttribute("includeComments", config.Options.IncludeComments ? "true" : "false"),
@@ -200,10 +211,6 @@ namespace DbChronicle.Configuration
             if (string.IsNullOrEmpty(config.Environment))
             {
                 config.Environment = "dev";
-            }
-            if (string.IsNullOrEmpty(config.Database.Dialect))
-            {
-                config.Database.Dialect = "mysql";
             }
             if (config.Options.LockTimeoutSeconds < 0)
             {

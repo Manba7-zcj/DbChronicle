@@ -187,9 +187,13 @@ migrations/*.xml
 ### 1.4 内嵌 API（C# 宿主）
 
 ```csharp
+// 零配置：只需数据库类型 + 日志回调，内部构建默认 DbChronicleConfig
+var db0 = DbChronicleFactory.Create(executor, "postgresql", message => logger.LogInformation(message));
+
+// 显式配置：ConfigPath 指向 XML，或 o.Config 传内存配置
 var db = DbChronicleFactory.Create(executor, o =>
 {
-    o.ConfigPath = "DbchronicleConfig.xml";   // 或 o.Config 传内存配置
+    o.ConfigPath = "DbchronicleConfig.xml";
     o.Log = message => logger.LogInformation(message);
 });
 

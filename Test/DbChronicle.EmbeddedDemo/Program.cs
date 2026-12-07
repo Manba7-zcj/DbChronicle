@@ -77,7 +77,7 @@ namespace DbChronicle.EmbeddedDemo
             Console.WriteLine("  embedded  走 IDbChronicle 门面：LoadUnits / Check / DbUpgrade（--dry-run）");
             Console.WriteLine();
             Console.WriteLine("全局参数（与 CLI 同名同义）：--config / --no-config / --migrations / --dialect / --db-version");
-            Console.WriteLine("  --environment / --version-log / --output-dir / --baseline / --baseline-frozen / --baseline-frozen-at");
+            Console.WriteLine("  --environment / --version-log / --output-dir / --baseline-frozen / --no-baseline-frozen");
             Console.WriteLine("  --quote-identifiers / --sql-comments / --include-rollback");
             Console.WriteLine("  --incremental-modify / --statement-delimiter / --lock-timeout / --commit-scope / --commit-batch-size");
             Console.WriteLine();

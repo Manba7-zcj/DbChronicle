@@ -369,10 +369,8 @@ CLI 启动或核心库初始化时加载，决定方言、版本、路径、基�
          versionLog="./version_log/${environment}"
          output="./output" />
 
-  <!-- frozen=true 表示基线已冻结，禁止修改 -->
-  <baseline file="./migrations/00000000_000000_baseline.xml"
-            frozen="true"
-            frozenAt="2026-10-22" />
+  <!-- frozen=true 表示基线已冻结，禁止修改；基线文件由 migrations 目录中的 *_baseline.xml 自动识别 -->
+  <baseline frozen="true" />
 
   <!-- lockTimeoutSeconds: 库级互斥锁等待上限（0=立即失败，上限 300）
        commitScope: 事务提交粒度 unit（默认）/ table（按表提交）/ batch（每 commitBatchSize 张表提交） -->
@@ -3038,12 +3036,10 @@ C# 实体类（.cs 文件 / 编译后程序集）
 
 **种子逻辑模型生成后，不是"变更"，而是"基线"。** 后续迭代只写增量，不回改基线。
 
-**配置声明基线：**
+**配置声明基线冻结策略（基线文件由 migrations 目录中的 `*_baseline.xml` 自动识别，无需在配置里声明路径）：**
 
 ```xml
-<baseline file="./migrations/00000000_000000_baseline.xml"
-          frozen="true"
-          frozenAt="2026-10-22" />
+<baseline frozen="true" />
 ```
 
 **执行流程：**
@@ -3216,12 +3212,19 @@ public class RawSqlOperation : SchemaOperation
 // 1) 宿主自己创建执行器（ADO.NET / EF / Dapper 皆可，实现 IDbExecutor 的 5 个成员）
 IDbExecutor executor = new MyHostDbExecutor(connectionString);
 
-// 2) 工厂：把启动配置与执行器实例传进去
-var db = DbChronicleFactory.Create(executor, o =>
-{
-    o.ConfigPath = "DbchronicleConfig.xml";   // 逻辑模型与审计路径都在这个 XML 里
-    o.Log = Console.WriteLine;
-});
+// 2) 工厂：把启动配置与执行器实例传进去，两种入口二选一
+
+// 2a) 零配置入口：只需数据库类型与日志回调，内部构建默认 DbChronicleConfig
+// （BaseDirectory = AppContext.BaseDirectory；方言必填，未给版本时按方言取默认值——mysql 5.7；
+//   migrations / version_log / output / releases 用默认相对路径；无需配置文件）
+var db = DbChronicleFactory.Create(executor, "postgresql", Console.WriteLine);
+
+// 2b) 显式配置入口：配置文件路径或代码内构造的 Config
+// var db = DbChronicleFactory.Create(executor, o =>
+// {
+//     o.ConfigPath = "DbchronicleConfig.xml";   // 逻辑模型与审计路径都在这个 XML 里
+//     o.Log = Console.WriteLine;
+// });
 
 // 3) 一个方法完成升级
 var result = db.DbUpgrade();
@@ -3244,7 +3247,7 @@ if (!result.Success)
 
 变更目录为空（`Paths.Migrations` 指错或单元被删光）时 `DbUpgrade` 返回失败（`ExitCode=1`，`Message` 含迁移目录路径），不再静默成功。
 
-`DbChronicleOptions` 支持两种配置来源：`ConfigPath`（加载 XML，默认）或 `Config`（代码内构造的配置对象，优先）。`ConfigPath` 的相对路径按宿主程序目录（`AppContext.BaseDirectory`）解析，与进程当前目录无关；`Config` 未设置 `BaseDirectory` 时同样按宿主程序目录补齐，避免 Windows 服务下相对路径落到 `C:\Windows\System32`。后者适合宿主在内存里调整方言 / 路径 / 环境后直接交给组件，不必为了改方言而落盘临时配置文件：
+`DbChronicleOptions` 支持两种配置来源：`ConfigPath`（加载 XML，默认）或 `Config`（代码内构造的配置对象，优先）。第三种入口是直接传数据库类型与日志回调，`Create(IDbExecutor, string dialect, Action<string> log = null)` 内部用 `ConfigLoader.CreateDefault()` 构建默认配置并按 `DialectFactory.Normalize` / `DefaultVersionOf` 填好方言与版本，适用于宿主无需自定义路径的场景；方言为空或不受支持时抛 `ArgumentException`，`log` 可省。`ConfigPath` 的相对路径按宿主程序目录（`AppContext.BaseDirectory`）解析，与进程当前目录无关；`Config` 未设置 `BaseDirectory` 时同样按宿主程序目录补齐，避免 Windows 服务下相对路径落到 `C:\Windows\System32`。后者适合宿主在内存里调整方言 / 路径 / 环境后直接交给组件，不必为了改方言而落盘临时配置文件：
 
 ```csharp
 var config = ConfigLoader.Load("DbchronicleConfig.xml");
@@ -3809,7 +3812,7 @@ db-chronicle codegen --language cpp --output-dir ./cpp-entities --namespace myap
 # 初始化配置
 db-chronicle init
 
-# 初始化配置并指定方言（默认 mysql 8.0）
+# 初始化配置（方言必填；未给版本时按方言取默认值，mysql 默认 5.7）
 db-chronicle init --dialect sqlite
 db-chronicle init --dialect postgresql --version 16
 ```
@@ -4461,9 +4464,7 @@ CI 流水线调用 `DbChronicle.Cli` 工具，连接信息通过 Secrets 注入�
   <paths migrations="./migrations"
          versionLog="./version_log/${environment}"
          output="./output" />
-  <baseline file="./migrations/00000000_000000_baseline.xml"
-            frozen="true"
-            frozenAt="2026-10-22" />
+  <baseline frozen="true" />
 </dbchronicle>
 ```
 

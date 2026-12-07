@@ -9,14 +9,28 @@ namespace DbChronicle.Compilation.Dialects
 
         public static ISqlDialect Create(string dialectName, string version, DialectContext context)
         {
+            var normalized = Normalize(dialectName);
+            return normalized switch
+            {
+                "mysql" => new MySqlDialect(DefaultIfEmpty(version, DefaultVersionOf(normalized)), context),
+                "mariadb" => new MariaDbDialect(DefaultIfEmpty(version, DefaultVersionOf(normalized)), context),
+                "postgresql" => new PostgreSqlDialect(DefaultIfEmpty(version, DefaultVersionOf(normalized)), context),
+                "sqlserver" => new SqlServerDialect(DefaultIfEmpty(version, DefaultVersionOf(normalized)), context),
+                "sqlite" => new SqliteDialect(DefaultIfEmpty(version, DefaultVersionOf(normalized)), context),
+                _ => throw new NotSupportedException("暂不支持该方言：" + dialectName),
+            };
+        }
+
+        public static string DefaultVersionOf(string dialectName)
+        {
             return Normalize(dialectName) switch
             {
-                "mysql" => new MySqlDialect(DefaultIfEmpty(version, "8.0"), context),
-                "mariadb" => new MariaDbDialect(DefaultIfEmpty(version, "10.5"), context),
-                "postgresql" => new PostgreSqlDialect(DefaultIfEmpty(version, "14"), context),
-                "sqlserver" => new SqlServerDialect(DefaultIfEmpty(version, "2019"), context),
-                "sqlite" => new SqliteDialect(DefaultIfEmpty(version, "3.35"), context),
-                _ => throw new NotSupportedException("暂不支持该方言：" + dialectName),
+                "mysql" => "5.7",
+                "mariadb" => "10.5",
+                "postgresql" => "14",
+                "sqlserver" => "2019",
+                "sqlite" => "3.35",
+                _ => "",
             };
         }
 

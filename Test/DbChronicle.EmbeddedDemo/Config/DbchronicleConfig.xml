@@ -4,7 +4,7 @@
   <database dialect="sqlite" version="3.35" />
   <environment>demo</environment>
   <paths migrations="./migrations" versionLog="./version_log/${environment}" output="./output" />
-  <baseline file="" frozen="false" frozenAt="" />
+  <baseline frozen="false" />
   <options quoteIdentifiers="true" includeComments="true" includeRollback="false"
            statementDelimiter=";"
            lockTimeoutSeconds="10" incrementalModify="true"

@@ -35,6 +35,10 @@ namespace DbChronicle.Embedded
             {
                 _config.BaseDirectory = AppContext.BaseDirectory;
             }
+            if (string.IsNullOrWhiteSpace(_config.Database == null ? null : _config.Database.Dialect))
+            {
+                throw new ArgumentException("必须指定数据库类型（Database.Dialect），不能依赖默认值", "options");
+            }
         }
 
         public DbChronicleConfig Config
