@@ -14,7 +14,7 @@ namespace DbChronicle.Configuration
 
         public static DbChronicleConfig Load(string configPath)
         {
-            var fullPath = Path.GetFullPath(configPath);
+            var fullPath = DbChronicleUserDirectory.Resolve(configPath);
             if (!File.Exists(fullPath))
             {
                 throw new FileNotFoundException("配置文件不存在：" + fullPath, fullPath);
@@ -34,7 +34,7 @@ namespace DbChronicle.Configuration
 
             var config = new DbChronicleConfig();
             config.ConfigPath = fullPath;
-            config.BaseDirectory = Path.GetDirectoryName(fullPath) ?? Directory.GetCurrentDirectory();
+            config.BaseDirectory = Path.GetDirectoryName(fullPath) ?? DbChronicleUserDirectory.Current;
 
             var component = root.Element("component");
             if (component != null)
@@ -95,16 +95,32 @@ namespace DbChronicle.Configuration
         public static DbChronicleConfig CreateDefault()
         {
             var config = new DbChronicleConfig();
-            config.BaseDirectory = AppContext.BaseDirectory;
+            config.BaseDirectory = DbChronicleUserDirectory.Current;
             Normalize(config);
+            return config;
+        }
+
+        public static DbChronicleConfig CreateDefaultForDialect(string dialect)
+        {
+            var config = CreateDefault();
+            var normalized = DialectFactory.Normalize(dialect);
+            if (!DialectFactory.IsSupported(normalized))
+            {
+                throw new ArgumentException(
+                    "不支持的数据库类型：" + dialect + "（可选：" + string.Join(" / ", DialectFactory.SupportedDialects) + "）",
+                    "dialect");
+            }
+
+            config.Database.Dialect = normalized;
+            config.Database.Version = DialectFactory.DefaultVersionOf(normalized);
             return config;
         }
 
         public static DbChronicleConfig CreateDefault(string configPath)
         {
             var config = CreateDefault();
-            config.ConfigPath = Path.GetFullPath(configPath);
-            config.BaseDirectory = Path.GetDirectoryName(config.ConfigPath) ?? Directory.GetCurrentDirectory();
+            config.ConfigPath = DbChronicleUserDirectory.Resolve(configPath);
+            config.BaseDirectory = Path.GetDirectoryName(config.ConfigPath) ?? DbChronicleUserDirectory.Current;
             return config;
         }
 
@@ -128,10 +144,10 @@ namespace DbChronicle.Configuration
                         new XAttribute("capabilityLevel", config.Database.CapabilityLevel ?? "")),
                     new XElement("environment", config.Environment ?? "dev"),
                     new XElement("paths",
-                        new XAttribute("migrations", config.Paths.Migrations ?? "./migrations"),
-                        new XAttribute("versionLog", config.Paths.VersionLog ?? "./version_log/${environment}"),
-                        new XAttribute("output", config.Paths.Output ?? "./output"),
-                        new XAttribute("releases", config.Paths.Releases ?? "./releases")),
+                        new XAttribute("migrations", config.Paths.Migrations ?? "migrations"),
+                        new XAttribute("versionLog", config.Paths.VersionLog ?? "version_log/${environment}"),
+                        new XAttribute("output", config.Paths.Output ?? "output"),
+                        new XAttribute("releases", config.Paths.Releases ?? "releases")),
                     new XElement("baseline",
                         new XAttribute("frozen", config.Baseline.Frozen ? "true" : "false")),
                     new XElement("options",
@@ -147,7 +163,8 @@ namespace DbChronicle.Configuration
                         new XAttribute("allowLateSubmission", config.Options.AllowLateSubmission ? "true" : "false"),
                         new XAttribute("versionDriftPolicy", config.Options.VersionDriftPolicy ?? "warn"))));
 
-            var directory = Path.GetDirectoryName(Path.GetFullPath(configPath));
+            var fullPath = DbChronicleUserDirectory.Resolve(configPath);
+            var directory = Path.GetDirectoryName(fullPath);
             if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
             {
                 Directory.CreateDirectory(directory);
@@ -160,7 +177,7 @@ namespace DbChronicle.Configuration
                 Encoding = new UTF8Encoding(false)
             };
 
-            using (var writer = XmlWriter.Create(configPath, settings))
+            using (var writer = XmlWriter.Create(fullPath, settings))
             {
                 document.Save(writer);
             }

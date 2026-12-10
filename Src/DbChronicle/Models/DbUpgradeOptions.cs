@@ -32,5 +32,7 @@ namespace DbChronicle.Models
         public bool? ContinueOnError { get; set; }
 
         public IDbExecutor PreflightExecutor { get; set; }
+
+        public string CurDBVersion { get; set; }
     }
 }

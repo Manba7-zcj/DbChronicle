@@ -117,6 +117,36 @@ namespace DbChronicle.Migrations.Executor
                         return MarkApplied(store, ordered, options);
                     }
 
+                    if (!string.IsNullOrWhiteSpace(options.CurDBVersion))
+                    {
+                        var known = new HashSet<string>(applied.Select(x => x.ChangeId), StringComparer.OrdinalIgnoreCase);
+                        foreach (var unit in ordered)
+                        {
+                            if (string.CompareOrdinal(unit.CurVersion ?? "", options.CurDBVersion) > 0)
+                            {
+                                continue;
+                            }
+
+                            if (!known.Add(unit.Id))
+                            {
+                                continue;
+                            }
+
+                            applied.Add(new AppliedChange
+                            {
+                                ChangeId = unit.Id,
+                                CurVersion = unit.CurVersion,
+                                Checksum = unit.Checksum,
+                                Dialect = _config.Database.Dialect,
+                                DialectVersion = _config.Database.Version,
+                                CapabilityLevel = _config.Database.CapabilityLevel,
+                                AppliedBy = options.AppliedBy,
+                                Description = unit.Description,
+                                AppliedAt = "external:" + options.CurDBVersion
+                            });
+                        }
+                    }
+
                     var runtimeDiagnostics = ChainValidator.ValidateRuntime(ordered, _config, applied);
                     var runtimeErrors = runtimeDiagnostics.Where(x => x.Severity == DiagnosticSeverity.Error).ToList();
                     if (runtimeErrors.Count > 0)
@@ -389,6 +419,9 @@ namespace DbChronicle.Migrations.Executor
 
             if (executor.SupportsTransactionalDdl)
             {
+                string dialect = (_config.Database.Dialect ?? "").Trim().ToLowerInvariant();
+                bool tolerateDuplicateObject = dialect == "mysql" || dialect == "mariadb";
+
                 executor.BeginTransaction();
                 try
                 {
@@ -403,6 +436,13 @@ namespace DbChronicle.Migrations.Executor
                             }
                             catch (Exception ex)
                             {
+                                if (tolerateDuplicateObject && SqlErrorTolerance.IsDuplicateObject(ex))
+                                {
+                                    options.WriteLog("警告：跳过已存在对象（表 " + group.Table + "）：" + ex.Message);
+                                    inGroup++;
+                                    continue;
+                                }
+
                                 throw new StatementExecutionException(group.Table, statement.Index, inGroup,
                                     statement.Text, 0, compiled.Statements.Count, ex);
                             }
@@ -420,7 +460,7 @@ namespace DbChronicle.Migrations.Executor
                     TryDeleteRecord(store, unit.Id);
                     throw;
                 }
-                return null;
+                return new List<string>();
             }
 
             store.EnsureStatementTable();

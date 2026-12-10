@@ -28,9 +28,7 @@ namespace DbChronicle.Embedded
                     "dialect");
             }
 
-            var config = ConfigLoader.CreateDefault();
-            config.Database.Dialect = normalized;
-            config.Database.Version = DialectFactory.DefaultVersionOf(normalized);
+            var config = ConfigLoader.CreateDefaultForDialect(normalized);
 
             return Create(executor, new DbChronicleOptions { Config = config, Log = log });
         }
@@ -60,7 +58,7 @@ namespace DbChronicle.Embedded
             }
             if (options.Config == null && string.IsNullOrEmpty(options.ConfigPath))
             {
-                throw new ArgumentException("必须提供 ConfigPath（启动配置文件）或 Config（代码内构造的配置）", "options");
+                options.Config = ConfigLoader.CreateDefaultForDialect(executor.DialectName);
             }
 
             return new DefaultDbChronicle(executor, options);

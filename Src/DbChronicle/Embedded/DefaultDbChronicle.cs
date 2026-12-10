@@ -30,10 +30,21 @@ namespace DbChronicle.Embedded
         {
             _executor = executor;
             _options = options;
-            _config = options.Config ?? ConfigLoader.Load(ResolveConfigPath(options.ConfigPath));
+            if (options.Config != null)
+            {
+                _config = options.Config;
+            }
+            else if (!string.IsNullOrEmpty(options.ConfigPath))
+            {
+                _config = ConfigLoader.Load(ResolveConfigPath(options.ConfigPath));
+            }
+            else
+            {
+                _config = ConfigLoader.CreateDefaultForDialect(executor.DialectName);
+            }
             if (_config.BaseDirectory == null)
             {
-                _config.BaseDirectory = AppContext.BaseDirectory;
+                _config.BaseDirectory = DbChronicleUserDirectory.Current;
             }
             if (string.IsNullOrWhiteSpace(_config.Database == null ? null : _config.Database.Dialect))
             {
@@ -46,10 +57,16 @@ namespace DbChronicle.Embedded
             get { return _config; }
         }
 
+        #region LoadUnits
+
         public IReadOnlyList<ChangeUnit> LoadUnits()
         {
             return new ChangeUnitLoader(_config).LoadAll();
         }
+
+        #endregion
+
+        #region DBUpgrade
 
         public DbUpgradeResult DbUpgrade(DbUpgradeOptions options)
         {
@@ -68,8 +85,9 @@ namespace DbChronicle.Embedded
             {
                 _options.Log("警告：未同时提供 ConnectionString 与 LockFactory，跨进程互斥未启用；多实例部署请务必提供两者");
             }
-
+            //加载逻辑单元
             var units = LoadUnits();
+            //存在临时库则进行Sql正确性校验
             if (!upgradeOptions.DryRun && upgradeOptions.PreflightExecutor != null)
             {
                 if (ReferenceEquals(upgradeOptions.PreflightExecutor, _executor))
@@ -78,14 +96,18 @@ namespace DbChronicle.Embedded
                 }
 
                 var preflightApplied = new VersionStore(_config).LoadAll();
-                var baseVersion = preflightApplied
-                    .Where(x => !x.HasFailure && !string.IsNullOrEmpty(x.CurVersion))
-                    .Select(x => x.CurVersion)
-                    .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
-                    .LastOrDefault();
+                var baseVersion = upgradeOptions.CurDBVersion;
+                if (string.IsNullOrWhiteSpace(baseVersion))
+                {
+                    baseVersion = preflightApplied
+                        .Where(x => !x.HasFailure && !string.IsNullOrEmpty(x.CurVersion))
+                        .Select(x => x.CurVersion)
+                        .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+                        .LastOrDefault();
+                }
                 PreflightService.Validate(_config, units, baseVersion, upgradeOptions.PreflightExecutor, _options.Log);
             }
-
+            //构建升级执行器
             var executor = new SchemaExecutor(_config, null, upgradeOptions.LockFactory);
             var applied = executor.ApplyWith(_executor, units, new ApplyOptions
             {
@@ -97,6 +119,7 @@ namespace DbChronicle.Embedded
                 Restart = upgradeOptions.Restart,
                 MarkAppliedChangeId = upgradeOptions.MarkAppliedChangeId,
                 ContinueOnError = upgradeOptions.ContinueOnError,
+                CurDBVersion = upgradeOptions.CurDBVersion,
                 LockTimeoutSeconds = upgradeOptions.LockTimeoutSeconds > 0
                     ? upgradeOptions.LockTimeoutSeconds
                     : _config.Options.LockTimeoutSeconds,
@@ -116,6 +139,10 @@ namespace DbChronicle.Embedded
                 Diagnostics = applied.Diagnostics.ToList()
             };
         }
+
+        #endregion
+
+        #region Compile
 
         public string Compile(string changeId = null)
         {
@@ -184,6 +211,10 @@ namespace DbChronicle.Embedded
             return builder.ToString();
         }
 
+        #endregion
+
+        #region Check
+
         public IReadOnlyList<CompileDiagnostic> Check()
         {
             var units = LoadUnits();
@@ -210,6 +241,8 @@ namespace DbChronicle.Embedded
             return diagnostics;
         }
 
+        #endregion
+
         public IReadOnlyList<AppliedChange> Status()
         {
             return new VersionStore(_config).LoadAll();
@@ -229,6 +262,7 @@ namespace DbChronicle.Embedded
         public void Dispose()
         {
             // 执行器由宿主创建与释放，这里不接管其生命周期
+
         }
 
         private static string ResolveConfigPath(string configPath)
@@ -240,7 +274,7 @@ namespace DbChronicle.Embedded
 
             return Path.IsPathRooted(configPath)
                 ? configPath
-                : Path.Combine(AppContext.BaseDirectory, configPath);
+                : DbChronicleUserDirectory.Resolve(configPath);
         }
     }
 }

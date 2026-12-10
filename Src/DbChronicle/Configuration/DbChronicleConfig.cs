@@ -40,13 +40,13 @@ namespace DbChronicle.Configuration
         {
             if (string.IsNullOrEmpty(path))
             {
-                return BaseDirectory ?? Directory.GetCurrentDirectory();
+                return BaseDirectory ?? DbChronicleUserDirectory.Current;
             }
             if (Path.IsPathRooted(path))
             {
                 return path;
             }
-            var root = BaseDirectory ?? Directory.GetCurrentDirectory();
+            var root = BaseDirectory ?? DbChronicleUserDirectory.Current;
             return Path.GetFullPath(Path.Combine(root, path));
         }
     }

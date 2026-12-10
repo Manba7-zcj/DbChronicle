@@ -16,6 +16,8 @@ namespace DbChronicle.Models
 
         public int LockTimeoutSeconds { get; set; } = 10;
 
+        public string CurDBVersion { get; set; }
+
         /// <summary>
         /// 失败后是否继续执行其余表 / 单元。
         /// null（默认）= 按方言决定：无事务 DDL 的方言（MySQL / MariaDB）继续，事务方言遇错即停。

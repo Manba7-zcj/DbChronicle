@@ -12,7 +12,7 @@ namespace DbChronicle.Embedded
     /// </summary>
     public interface IDbChronicle : IDisposable
     {
-        /// <summary>生效的配置（BaseDirectory 为空时已按宿主程序目录补齐）。</summary>
+        /// <summary>生效的配置（BaseDirectory 为空时已按 DbChronicle 用户目录补齐）。</summary>
         DbChronicleConfig Config { get; }
 
         /// <summary>
