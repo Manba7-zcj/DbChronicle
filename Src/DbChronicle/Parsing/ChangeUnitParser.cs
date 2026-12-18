@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Text;
 using System.Xml.Linq;
+using System.Xml;
 using System;
 
 using DbChronicle.Common.Enums;
@@ -33,16 +34,20 @@ namespace DbChronicle.Parsing
         public ChangeUnit Parse(string path)
         {
             var fullPath = Path.GetFullPath(path);
+            var bytes = File.ReadAllBytes(fullPath);
             var unit = new ChangeUnit
             {
                 SourcePath = fullPath,
-                Checksum = ComputeChecksum(fullPath)
+                Checksum = ComputeChecksum(bytes)
             };
 
             XDocument document;
             try
             {
-                document = XDocument.Load(fullPath);
+                using (var stream = new MemoryStream(bytes))
+                {
+                    document = XDocument.Load(stream);
+                }
             }
             catch (Exception ex)
             {
@@ -51,10 +56,52 @@ namespace DbChronicle.Parsing
                 return unit;
             }
 
+            return ParseCore(document, unit, fullPath, bytes);
+        }
+
+        public ChangeUnit Parse(XmlDocument document, string sourceName = null)
+        {
+            if (document == null)
+            {
+                throw new ArgumentNullException(nameof(document));
+            }
+
+            var name = ResolveSourceName(document, sourceName);
+            var xml = SerializeDocument(document);
+            var unit = new ChangeUnit
+            {
+                SourcePath = name,
+                Checksum = ComputeChecksum(Encoding.UTF8.GetBytes(xml))
+            };
+
+            if (document.DocumentElement == null)
+            {
+                unit.Id = GetIdFromName(name);
+                AddError(unit, "E002", null, null, "逻辑模型文件格式错误：根节点必须是 <changeUnit>");
+                return unit;
+            }
+
+            XDocument xDocument;
+            try
+            {
+                xDocument = XDocument.Parse(xml);
+            }
+            catch (Exception ex)
+            {
+                unit.Id = GetIdFromName(name);
+                AddError(unit, "E001", null, null, "XML 解析失败：" + ex.Message);
+                return unit;
+            }
+
+            return ParseCore(xDocument, unit, name, null);
+        }
+
+        private ChangeUnit ParseCore(XDocument document, ChangeUnit unit, string sourceName, byte[] rawBytes)
+        {
             var root = document.Root;
             if (root == null || root.Name.LocalName != "changeUnit")
             {
-                unit.Id = Path.GetFileNameWithoutExtension(fullPath);
+                unit.Id = GetIdFromName(sourceName);
                 AddError(unit, "E002", null, null, "逻辑模型文件格式错误：根节点必须是 <changeUnit>");
                 return unit;
             }
@@ -75,9 +122,15 @@ namespace DbChronicle.Parsing
                 }
             }
 
-            ValidateFileName(unit, fullPath);
+            if (!string.IsNullOrEmpty(sourceName))
+            {
+                ValidateFileName(unit, sourceName);
+            }
             ValidateVersions(unit);
-            ValidateEncoding(unit, fullPath);
+            if (rawBytes != null)
+            {
+                ValidateEncoding(unit, rawBytes);
+            }
 
             foreach (var table in root.Elements("table"))
             {
@@ -132,12 +185,95 @@ namespace DbChronicle.Parsing
             return unit;
         }
 
+        private static string ResolveSourceName(XmlDocument document, string sourceName)
+        {
+            if (!string.IsNullOrWhiteSpace(sourceName))
+            {
+                return sourceName;
+            }
+
+            var baseUri = document.BaseURI;
+            if (!string.IsNullOrEmpty(baseUri))
+            {
+                try
+                {
+                    string fileName;
+                    var uri = new Uri(baseUri, UriKind.RelativeOrAbsolute);
+                    if (uri.IsAbsoluteUri && uri.IsFile)
+                    {
+                        fileName = Path.GetFileName(uri.LocalPath);
+                    }
+                    else
+                    {
+                        fileName = Path.GetFileName(baseUri);
+                    }
+
+                    if (!string.IsNullOrEmpty(fileName) && IsChangeUnitFileName(fileName))
+                    {
+                        return fileName;
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            var root = document.DocumentElement;
+            var id = root == null ? null : root.GetAttribute("id");
+            return string.IsNullOrEmpty(id) ? null : id + ".xml";
+        }
+
+        private static bool IsChangeUnitFileName(string fileName)
+        {
+            const string baselineSuffix = "_baseline.xml";
+            if (fileName.EndsWith(baselineSuffix, StringComparison.OrdinalIgnoreCase))
+            {
+                var version = fileName.Substring(0, fileName.Length - baselineSuffix.Length);
+                return version.Length == 10 && IsDigits(version);
+            }
+
+            return FileNamePattern.IsMatch(fileName);
+        }
+
+
+        private static string GetIdFromName(string sourceName)
+        {
+            return string.IsNullOrEmpty(sourceName)
+                ? ""
+                : Path.GetFileNameWithoutExtension(sourceName);
+        }
+
+        private static string SerializeDocument(XmlDocument document)
+        {
+            if (document.DocumentElement == null)
+            {
+                return "";
+            }
+
+            var builder = new StringBuilder();
+            var settings = new XmlWriterSettings
+            {
+                OmitXmlDeclaration = true,
+                Indent = false,
+                NewLineHandling = NewLineHandling.None
+            };
+            using (var writer = XmlWriter.Create(builder, settings))
+            {
+                document.DocumentElement.WriteTo(writer);
+            }
+            return builder.ToString();
+        }
+
         public static string ComputeChecksum(string path)
         {
-            using (var stream = File.OpenRead(path))
+            return ComputeChecksum(File.ReadAllBytes(path));
+        }
+
+        public static string ComputeChecksum(byte[] content)
+        {
             using (var sha = SHA256.Create())
             {
-                var bytes = sha.ComputeHash(stream);
+                var bytes = sha.ComputeHash(content);
                 var sb = new StringBuilder(bytes.Length * 2);
                 foreach (var b in bytes)
                 {
@@ -990,9 +1126,8 @@ namespace DbChronicle.Parsing
             return false;
         }
 
-        private void ValidateEncoding(ChangeUnit unit, string path)
+        private void ValidateEncoding(ChangeUnit unit, byte[] bytes)
         {
-            var bytes = File.ReadAllBytes(path);
             if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
             {
                 unit.Diagnostics.Add(new CompileDiagnostic
@@ -1016,6 +1151,7 @@ namespace DbChronicle.Parsing
                 });
             }
         }
+
 
         /// <summary>
         /// 读取 &lt;rawSql&gt; 的内容。通用 SQL 直接写在节点里（存 any，所有方言原样执行，支持 CDATA）；

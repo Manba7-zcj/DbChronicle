@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System;
+using System.Xml;
 using System.Xml.Linq;
 
 using DbChronicle.Configuration;
@@ -13,11 +14,20 @@ namespace DbChronicle.Parsing
     {
         private readonly DbChronicleConfig _config;
         private readonly ChangeUnitParser _parser;
+        private readonly IReadOnlyList<XmlDocument> _changeUnits;
 
         public ChangeUnitLoader(DbChronicleConfig config)
         {
             _config = config;
             _parser = new ChangeUnitParser(config);
+            _changeUnits = null;
+        }
+
+        public ChangeUnitLoader(DbChronicleConfig config, IReadOnlyList<XmlDocument> changeUnits)
+        {
+            _config = config;
+            _parser = new ChangeUnitParser(config);
+            _changeUnits = changeUnits ?? throw new ArgumentNullException(nameof(changeUnits));
         }
 
         public ChangeUnitParser Parser
@@ -32,6 +42,22 @@ namespace DbChronicle.Parsing
 
         public IReadOnlyList<ChangeUnit> LoadAll()
         {
+            if (_changeUnits != null)
+            {
+                var loaded = new List<ChangeUnit>();
+                foreach (var document in _changeUnits)
+                {
+                    if (!IsChangeUnitDocument(document))
+                    {
+                        continue;
+                    }
+
+                    loaded.Add(_parser.Parse(document));
+                }
+
+                return Sort(loaded);
+            }
+
             var directory = MigrationsDirectory;
             var units = new List<ChangeUnit>();
             if (!Directory.Exists(directory))
@@ -62,6 +88,13 @@ namespace DbChronicle.Parsing
             {
                 return false;
             }
+        }
+
+        public static bool IsChangeUnitDocument(XmlDocument document)
+        {
+            return document != null
+                && document.DocumentElement != null
+                && string.Equals(document.DocumentElement.LocalName, "changeUnit", StringComparison.OrdinalIgnoreCase);
         }
 
         public ChangeUnit LoadOne(string path)

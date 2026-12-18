@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Xml;
 
 using DbChronicle.Configuration;
 
@@ -18,6 +20,12 @@ namespace DbChronicle.Embedded
         /// <see cref="DbChronicleConfig.BaseDirectory"/> 为空时按 DbChronicle 用户目录补齐。
         /// </summary>
         public DbChronicleConfig Config { get; set; }
+
+        /// <summary>
+        /// 外部已读取好的变更单元 XML 列表。非 null 时组件不再扫描 Paths.Migrations 目录，
+        /// 直接解析该列表；为 null 时保持原目录加载流程。
+        /// </summary>
+        public IReadOnlyList<XmlDocument> ChangeUnits { get; set; }
 
         /// <summary>诊断与执行日志输出。</summary>
         public Action<string> Log { get; set; }

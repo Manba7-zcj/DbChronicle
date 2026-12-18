@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Xml;
 using System;
 
 using DbChronicle.Common.Enums;
@@ -25,11 +26,14 @@ namespace DbChronicle.Embedded
         private readonly IDbExecutor _executor;
         private readonly DbChronicleOptions _options;
         private readonly DbChronicleConfig _config;
+        private readonly IReadOnlyList<XmlDocument> _changeUnits;
 
         public DefaultDbChronicle(IDbExecutor executor, DbChronicleOptions options)
         {
             _executor = executor;
             _options = options;
+            _changeUnits = options.ChangeUnits == null ? null : new List<XmlDocument>(options.ChangeUnits);
+
             if (options.Config != null)
             {
                 _config = options.Config;
@@ -61,8 +65,13 @@ namespace DbChronicle.Embedded
 
         public IReadOnlyList<ChangeUnit> LoadUnits()
         {
+            if (_changeUnits != null)
+            {
+                return new ChangeUnitLoader(_config, _changeUnits).LoadAll();
+            }
             return new ChangeUnitLoader(_config).LoadAll();
         }
+
 
         #endregion
 
@@ -149,8 +158,12 @@ namespace DbChronicle.Embedded
             var units = LoadUnits();
             if (units.Count == 0)
             {
-                throw new InvalidOperationException("未找到变更单元：" + _config.ResolveMigrationsPath());
+                var source = _changeUnits != null
+                    ? "（外部传入的变更单元 XML 列表为空）"
+                    : _config.ResolveMigrationsPath();
+                throw new InvalidOperationException("未找到变更单元：" + source);
             }
+
 
             var chainDiagnostics = ChainValidator.Validate(units, _config);
             var chainErrors = chainDiagnostics.Where(x => x.Severity == DiagnosticSeverity.Error).ToList();

@@ -171,6 +171,12 @@ namespace DbChronicle.Migrations.Executor
 
                     foreach (var unit in ordered)
                     {
+                        // 基线只参与升级链校验与预检种子重放，不作为更新单元执行
+                        if (unit.IsBaseline)
+                        {
+                            result.SkippedCount++;
+                            continue;
+                        }
                         var record = applied.FirstOrDefault(x => string.Equals(x.ChangeId, unit.Id, StringComparison.OrdinalIgnoreCase));
                         var skip = false;
                         if (record != null)
